@@ -1,0 +1,1363 @@
+data_source,table_name,column_name,description_en,data_type,n_distinct_values,min_value,max_value,pct_missing
+SDS,diagnoser,dw_ek_kontakt,,Int64,high-cardinality — suppressed,-37279908.72,579894666.74,0%
+SDS,diagnoser,diagnosekode,,text/categorical,>5000,,,0%
+SDS,diagnoser,diagnosetype,,text/categorical,suppressed (<5 distinct),,,0%
+SDS,diagnoser,senere_afkraeftet,,text/categorical,suppressed (<5 distinct),,,0%
+SDS,diagnoser,diagnosekode_parent,,text/categorical,1000-5000,,,0%
+SDS,diagnoser,diagnosetype_parent,,text/categorical,suppressed (<5 distinct),,,0%
+SDS,diagnoser,lprindberetningssystem,,text/categorical,suppressed (<5 distinct),,,0%
+SDS,dimcancergruppering_icd10,Cancer_diag_grp_ICD10,,text/categorical,high-cardinality — suppressed,,,0%
+SDS,dimcancergruppering_icd10,Cancer_diag_grp_ICD10_tekst,,text/categorical,high-cardinality — suppressed,,,0%
+SDS,dimlaboratoriekoder,Idcode,,text/categorical,high-cardinality — suppressed,,,0%
+SDS,dimlaboratoriekoder,Laboratorium,,text/categorical,high-cardinality — suppressed,,,0%
+SDS,dimlaboratoriekoder,Speciale,,text/categorical,5-10,,,0%
+SDS,dimlaboratoriekoder,Region,,text/categorical,5-10,,,0%
+SDS,dimnpu,Flag_aktiv,,Int64,suppressed (<5 distinct),suppressed,suppressed,0%
+SDS,dimnpu,Ikrafttraedelsesdato,,date,1000-5000,1899,2027,0%
+SDS,dimnpu,NPU_kode,,text/categorical,high-cardinality — suppressed,,,0%
+SDS,dimnpu,Analyse_speciale,,text/categorical,10-50,,,0%
+SDS,dimnpu,Beskrivelse,,text/categorical,high-cardinality — suppressed,,,0%
+SDS,dimnpu,Fuld_beskrivelse,,text/categorical,high-cardinality — suppressed,,,0%
+SDS,dimnpu,Resultat_enhed,,text/categorical,100-500,,,0%
+SDS,dimnpu,Patient_system,,text/categorical,100-500,,,0%
+SDS,dimnpu,Systemspecifikation,,text/categorical,100-500,,,0%
+SDS,dimnpu,Komponent,,text/categorical,>5000,,,0%
+SDS,dimnpu,Komponentspecifikation,,text/categorical,500-1000,,,0%
+SDS,dimnpu,Egenskabsart,,text/categorical,100-500,,,0%
+SDS,dimnpu,Egenskabsart_procedure,,text/categorical,1000-5000,,,0%
+SDS,dimnpu,Erstatter,,text/categorical,1000-5000,,,0%
+SDS,dimnpu,Erstattet_af,,text/categorical,1000-5000,,,0%
+SDS,dimpatologiskdiagnose,DW_EK_Rekvisition,,Int64,high-cardinality — suppressed,74283474.02,120618430.94,0%
+SDS,dimpatologiskdiagnose,Materialenummer,,Int64,50-100,-2.64,80.96,0%
+SDS,dimpatologiskdiagnose,Diagnose_snomed_kode,,text/categorical,>5000,,,0%
+SDS,dimpatologiskdiagnose,Diagnose_snomed_sekvensnummer,,text/categorical,100-500,,,0%
+SDS,doedsaarsag_3,PATIENTID,,int32,high-cardinality — suppressed,994957.88,1083531.89,0%
+SDS,doedsaarsag_3,Doedsstatusdato,,date,1000-5000,2022,2027,0%
+SDS,doedsaarsag_3,Doedsdato,,date,1000-5000,1900,2026,0%
+SDS,doedsaarsag_3,Findedato,,date,100-500,1900,2027,0%
+SDS,doedsaarsag_3,Doedsaarsag_tilgrundliggende,,text/categorical,500-1000,,,0%
+SDS,doedsaarsag_3,Doedsaarsag_kode_A,,text/categorical,500-1000,,,0%
+SDS,doedsaarsag_3,Doedsaarsag_kode_B,,text/categorical,500-1000,,,0%
+SDS,doedsaarsag_3,Doedsaarsag_kode_C,,text/categorical,100-500,,,0%
+SDS,doedsaarsag_3,Doedsaarsag_kode_D,,text/categorical,500-1000,,,0%
+SDS,doedsaarsag_3,Flag_valideret,,int32,suppressed (<5 distinct),suppressed,suppressed,0%
+SDS,doedsaarsag_3,Borger_alder_doedsstatus,,int32,50-100,-3.77,107.7,0%
+SDS,doedsaarsag_3,Borger_bo_reg_doedsstatus,,text/categorical,5-10,,,0%
+SDS,doedsaarsag_3,Doedsaarsag_kode_1,,text/categorical,500-1000,,,0%
+SDS,doedsaarsag_3,Doedsaarsag_kode_2,,text/categorical,100-500,,,0%
+SDS,doedsaarsag_3,Doedsaarsag_kode_3,,text/categorical,100-500,,,0%
+SDS,doedsaarsag_3,Doedsaarsag_kode_4,,text/categorical,100-500,,,0%
+SDS,doedsaarsag_3,Doedsmaade_kode,,text/categorical,5-10,,,0%
+SDS,doedsaarsag_3,Doedsmaade_tekst,,text/categorical,5-10,,,0%
+SDS,doedsaarsag_3,Sygehus_org_reg,,text/categorical,5-10,,,0%
+SDS,doedsaarsag_3,Sygehus_ShakSghKode,,text/categorical,10-50,,,0%
+SDS,doedsaarsag_3,Sygehus_SORKode,,text/categorical,10-50,,,0%
+SDS,doedsfald_atc,PATIENTID,,int32,high-cardinality — suppressed,998733.85,1079083.43,0%
+SDS,doedsfald_atc,ATC_kode,,text/categorical,high-cardinality — suppressed,,,0%
+SDS,doso_tekster,dosering,,text/categorical,high-cardinality — suppressed,,,0%
+SDS,doso_tekster,doso,,text/categorical,high-cardinality — suppressed,,,0%
+SDS,ekokur,PATIENTID,,int32,high-cardinality — suppressed,991875.26,1084398.28,0%
+SDS,ekokur,cpr_reg,,float64,5-10,80.87,85.14,15%
+SDS,ekokur,eksd,,date,>5000,2001,2026,0%
+SDS,ekokur,atc,,text/categorical,1000-5000,,,0%
+SDS,ekokur,vnr,,int32,>5000,-46618.84,1048895.17,0%
+SDS,ekokur,pname,,text/categorical,>5000,,,0%
+SDS,ekokur,ovnr,,float64,>5000,-32424.0,1019806.76,0%
+SDS,ekokur,dosform,,text/categorical,100-500,,,0%
+SDS,ekokur,drugid,,float64,>5000,28067997337.59,29155198327.93,0%
+SDS,ekokur,apk,,float64,1000-5000,-225.72,228.39,0%
+SDS,ekokur,packsize,,float64,100-500,-1301.94,137130.47,0%
+SDS,ekokur,packtext,,text/categorical,1000-5000,,,0%
+SDS,ekokur,volume,,float64,500-1000,-48.16,5092.86,0%
+SDS,ekokur,voltypecode,,text/categorical,10-50,,,0%
+SDS,ekokur,voltypetxt,,text/categorical,10-50,,,0%
+SDS,ekokur,streng,,text/categorical,1000-5000,,,0%
+SDS,ekokur,strnum,,float64,100-500,-21610.15,1802896.37,10%
+SDS,ekokur,strunit,,text/categorical,10-50,,,0%
+SDS,ekokur,pprs,,text/categorical,10-50,,,0%
+SDS,ekokur,abc,,text/categorical,suppressed (<5 distinct),,,0%
+SDS,epikur,PATIENTID,,int32,high-cardinality — suppressed,999971.38,1088709.26,0%
+SDS,epikur,eksd,,date,>5000,2001,2026,0%
+SDS,epikur,aar,,int32,10-50,2000.91,2027.25,0%
+SDS,epikur,cpr_reg,,float64,5-10,80.86,85.37,15%
+SDS,epikur,atc,,text/categorical,1000-5000,,,0%
+SDS,epikur,vnr,,int32,>5000,-61599.29,980319.13,0%
+SDS,epikur,apk,,text/categorical,1000-5000,,,0%
+SDS,epikur,packsize,,float64,100-500,-10227.86,134297.2,0%
+SDS,epikur,volapk,,text/categorical,1000-5000,,,0%
+SDS,epikur,voltypecode,,text/categorical,10-50,,,0%
+SDS,epikur,voltypetxt,,text/categorical,10-50,,,0%
+SDS,epikur,indo,,float64,500-1000,-76810.31,877289.57,20%
+SDS,epikur,doso,,float64,500-1000,-51393.77,1054256.71,60%
+SDS,fctpatologiskprocedure,DW_EK_Rekvisition,,Int64,high-cardinality — suppressed,71241372.41,118288762.78,0%
+SDS,fctpatologiskprocedure,Materialetype,,text/categorical,10-50,,,0%
+SDS,fctpatologiskprocedure,Materiale_antal,,text/categorical,10-50,,,0%
+SDS,fctpatologiskprocedure,Specielle_analyser,,text/categorical,suppressed (<5 distinct),,,0%
+SDS,fctpatologiskprocedure,Cellepraep_biobank_antal,,text/categorical,5-10,,,0%
+SDS,fctpatologiskprocedure,DNA_RNA_oprensning_antal,,text/categorical,5-10,,,0%
+SDS,fctpatologiskprocedure,Materialepraep_kromosom_antal,,text/categorical,5-10,,,0%
+SDS,fctpatologiskprocedure,Molekylaeranalyse_PCR_A_antal,,text/categorical,10-50,,,0%
+SDS,fctpatologiskprocedure,Molekylaeranalyse_PCR_B_antal,,text/categorical,10-50,,,0%
+SDS,fctpatologiskprocedure,Molekylaeranalyse_PCR_C_antal,,text/categorical,10-50,,,0%
+SDS,fctpatologiskprocedure,Molekylaeranalyse_PCR_D_antal,,text/categorical,10-50,,,0%
+SDS,fctpatologiskprocedure,Molekylaeranalyse_PCR_E_antal,,text/categorical,10-50,,,0%
+SDS,fctpatologiskprocedure,Paraffinblok_biobank_antal,,text/categorical,10-50,,,0%
+SDS,fctpatologiskprocedure,Stanse_TMA_antal,,text/categorical,10-50,,,0%
+SDS,fctrekvisition,DW_EK_Rekvisition,,int32,high-cardinality — suppressed,74939557.54,118275489.03,0%
+SDS,fctrekvisition,PATIENTID,,int32,high-cardinality — suppressed,993052.32,1088927.06,0%
+SDS,fctrekvisition,Undersoegende_afd_SHAK_kode,,text/categorical,10-50,,,0%
+SDS,fctrekvisition,Undersoegende_afd_SOR_kode,,text/categorical,suppressed (<5 distinct),,,100%
+SDS,fctrekvisition,Undersoegende_yder_SOR_kode,,text/categorical,suppressed (<5 distinct),,,100%
+SDS,fctrekvisition,Undersoegende_yder_SHAK_kode,,float64,10-50,-65869.04,1046965.78,100%
+SDS,fctrekvisition,Rekvirerende_afd_SHAK_kode,,text/categorical,1000-5000,,,0%
+SDS,fctrekvisition,Rekvirerende_afd_SOR_kode,,float64,500-1000,91288250604599.94,1586886020496732.5,100%
+SDS,fctrekvisition,Rekvirerende_yder_SHAK_kode,,text/categorical,>5000,,,0%
+SDS,fctrekvisition,Rekvirerende_yder_SOR_kode,,float64,10-50,-98212933309471.72,1640113359728283.2,100%
+SDS,fctrekvisition,Ansvarlig_afd_SHAK_kode,,text/categorical,>5000,,,0%
+SDS,fctrekvisition,Ansvarlig_afd_SOR_kode,,float64,10-50,119556033305412.23,1675399076298560.8,100%
+SDS,fctrekvisition,Stamafd_registrering_ansvarlig,,text/categorical,suppressed (<5 distinct),,,100%
+SDS,fctrekvisition,Dato_Rekvirering,,date,>5000,2002,2027,0%
+SDS,fctrekvisition,Dato_Modtagelse,,date,>5000,2001,2026,0%
+SDS,fctrekvisition,Datotid_Rekvirering,,date,high-cardinality — suppressed,2002,2027,5%
+SDS,fctrekvisition,Datotid_Modtagelse,,date,high-cardinality — suppressed,2002,2026,5%
+SDS,fctrekvisition,Materialetype,,float64,10-50,7.57,58.89,95%
+SDS,fctrekvisition,Materiale_antal,,float64,10-50,-0.57,37.57,95%
+SDS,forloeb,dw_ek_forloeb,,int32,high-cardinality — suppressed,-18530101.38,228580618.0,0%
+SDS,forloeb,dw_ek_helbredsforloeb,,Int64,high-cardinality — suppressed,-2959622.13,45088038.54,0%
+SDS,forloeb,PATIENTID,,int32,high-cardinality — suppressed,995589.9,1082411.45,0%
+SDS,forloeb,sorenhed_ans,,float64,1000-5000,60481511000279.41,1658994450444569.8,0%
+SDS,forloeb,dato_start,,date,1000-5000,2017,2027,0%
+SDS,forloeb,tidspunkt_start,,text/categorical,>5000,,,0%
+SDS,forloeb,dato_slut,,date,1000-5000,2018,2026,10%
+SDS,forloeb,tidspunkt_slut,,text/categorical,>5000,,,10%
+SDS,forloeb,dato_henvisning,,date,1000-5000,1984,2027,0%
+SDS,forloeb,tidspunkt_henvisning,,text/categorical,>5000,,,0%
+SDS,forloeb,henvisningsaarsag,,text/categorical,>5000,,,0%
+SDS,forloeb,lprindberetningssystem,,text/categorical,suppressed (<5 distinct),,,0%
+SDS,forloebsmarkoerer,dw_ek_forloeb,,Int64,high-cardinality — suppressed,-335832.5,231546202.08,0%
+SDS,forloebsmarkoerer,dato_markoer,,date,1000-5000,2018,2027,0%
+SDS,forloebsmarkoerer,tidspunkt_markoer,,text/categorical,>5000,,,0%
+SDS,forloebsmarkoerer,markoer,,text/categorical,500-1000,,,0%
+SDS,forloebsmarkoerer,lprindberetningssystem,,text/categorical,suppressed (<5 distinct),,,0%
+SDS,genomregistrering,PATIENTID,,int32,high-cardinality — suppressed,998393.43,1081578.33,0%
+SDS,genomregistrering,Flag_Tilmeldt,,int32,suppressed (<5 distinct),suppressed,suppressed,0%
+SDS,indberetningmedpris,K_ADM_ID,,text/categorical,high-cardinality — suppressed,,,0%
+SDS,indberetningmedpris,K_REGION_ID,,int32,5-10,1080.69,1085.13,0%
+SDS,indberetningmedpris,PATIENTID,,int32,high-cardinality — suppressed,998252.25,1087306.99,0%
+SDS,indberetningmedpris,D_ADM,,date,>5000,2017,2027,0%
+SDS,indberetningmedpris,D_KONTAKT_START,,date,>5000,2004,2025,35%
+SDS,indberetningmedpris,D_ORD_START,,date,>5000,1999,2026,0%
+SDS,indberetningmedpris,D_ORD_SLUT,,date,>5000,2007,3119,30%
+SDS,indberetningmedpris,C_SHAK,,text/categorical,1000-5000,,,0%
+SDS,indberetningmedpris,C_SOR,,float64,1000-5000,-51091289408781.95,1593010012170962.0,0%
+SDS,indberetningmedpris,C_KONTAKTANSVAR_AFD_SHAK,,text/categorical,1000-5000,,,0%
+SDS,indberetningmedpris,C_PATIENTTYPE,,Int64,suppressed (<5 distinct),suppressed,suppressed,5%
+SDS,indberetningmedpris,C_ATC,,text/categorical,1000-5000,,,0%
+SDS,indberetningmedpris,V_LAEGEMIDDELNAVN,,text/categorical,>5000,,,0%
+SDS,indberetningmedpris,C_VARENUMMER,,text/categorical,>5000,,,0%
+SDS,indberetningmedpris,V_DRUGID,,float64,>5000,-3242328090.55,100605979734.12,0%
+SDS,indberetningmedpris,C_ORD_TYPE,,text/categorical,10-50,,,0%
+SDS,indberetningmedpris,C_ADM_VEJ,,text/categorical,100-500,,,0%
+SDS,indberetningmedpris,V_ADM_DOSIS,,text/categorical,>5000,,,0%
+SDS,indberetningmedpris,V_ADM_DOSIS_ENHED,,text/categorical,500-1000,,,0%
+SDS,indberetningmedpris,V_STYRKE_NUM,,float64,100-500,-496372.72,5045972.3,10%
+SDS,indberetningmedpris,V_STYRKE_ENHED,,text/categorical,100-500,,,0%
+SDS,indberetningmedpris,V_PAKNINGSSTOERRELSE_NUM,,float64,100-500,-27875.88,426491.98,5%
+SDS,indberetningmedpris,V_PAKNINGSSTOERRELSE_ENHED,,text/categorical,10-50,,,0%
+SDS,indberetningmedpris,V_LAEGEMIDDEL_FORM,,text/categorical,500-1000,,,0%
+SDS,indo_tekster,indikation,,text/categorical,high-cardinality — suppressed,,,0%
+SDS,indo_tekster,indo,,text/categorical,high-cardinality — suppressed,,,0%
+SDS,koder,kodetype,,text/categorical,10-50,,,0%
+SDS,koder,kode,,text/categorical,high-cardinality — suppressed,,,0%
+SDS,koder,kode_tekst,,text/categorical,high-cardinality — suppressed,,,0%
+SDS,koder,niveau1,,text/categorical,10-50,,,0%
+SDS,koder,niveau1_tekst,,text/categorical,10-50,,,0%
+SDS,koder,niveau2,,text/categorical,100-500,,,0%
+SDS,koder,niveau2_tekst,,text/categorical,100-500,,,0%
+SDS,koder,niveau3,,text/categorical,500-1000,,,0%
+SDS,koder,niveau3_tekst,,text/categorical,500-1000,,,0%
+SDS,koder,niveau4,,text/categorical,1000-5000,,,0%
+SDS,koder,niveau4_tekst,,text/categorical,1000-5000,,,0%
+SDS,koder,niveau5,,text/categorical,>5000,,,0%
+SDS,koder,niveau5_tekst,,text/categorical,>5000,,,0%
+SDS,koder,niveau6,,text/categorical,>5000,,,0%
+SDS,koder,niveau6_tekst,,text/categorical,>5000,,,0%
+SDS,koder,niveau7,,text/categorical,>5000,,,0%
+SDS,koder,niveau7_tekst,,text/categorical,>5000,,,0%
+SDS,koder,niveau8,,text/categorical,>5000,,,0%
+SDS,koder,niveau8_tekst,,text/categorical,>5000,,,0%
+SDS,koder,niveau9,,text/categorical,100-500,,,0%
+SDS,koder,niveau9_tekst,,text/categorical,100-500,,,0%
+SDS,koder,koen,,text/categorical,suppressed (<5 distinct),,,0%
+SDS,koder,min_alder,,Int64,5-10,-2.59,50.11,0%
+SDS,koder,max_alder,,Int64,5-10,-38.28,1018.96,0%
+SDS,koder,gyldig_fra,,date,100-500,1940,2027,0%
+SDS,koder,gyldig_til,,date,100-500,1972,2501,0%
+SDS,kontakter,dw_ek_kontakt,,int32,high-cardinality — suppressed,-28036440.85,588227027.92,0%
+SDS,kontakter,dw_ek_forloeb,,int32,>5000,-1600837.0,230354857.66,0%
+SDS,kontakter,PATIENTID,,int32,high-cardinality — suppressed,995092.17,1084125.11,0%
+SDS,kontakter,sorenhed_ans,,float64,1000-5000,-43486507654530.22,1662059714245264.5,0%
+SDS,kontakter,enhedstype_ans,,text/categorical,10-50,,,0%
+SDS,kontakter,hovedspeciale_ans,,text/categorical,10-50,,,0%
+SDS,kontakter,region_ans,,int32,5-10,1080.82,1085.05,0%
+SDS,kontakter,dato_start,,date,1000-5000,2017,2026,0%
+SDS,kontakter,tidspunkt_start,,text/categorical,>5000,,,0%
+SDS,kontakter,dato_slut,,date,1000-5000,2018,2026,0%
+SDS,kontakter,tidspunkt_slut,,text/categorical,>5000,,,0%
+SDS,kontakter,aktionsdiagnose,,text/categorical,>5000,,,0%
+SDS,kontakter,kontaktaarsag,,text/categorical,5-10,,,0%
+SDS,kontakter,prioritet,,text/categorical,suppressed (<5 distinct),,,0%
+SDS,kontakter,kontakttype,,text/categorical,5-10,,,0%
+SDS,kontakter,dato_henvisning,,date,1000-5000,1983,2027,100%
+SDS,kontakter,henvisningsaarsag,,text/categorical,50-100,,,0%
+SDS,kontakter,dato_behandling_start,,date,1000-5000,2017,2027,95%
+SDS,kontakter,tidspunkt_behandling_start,,text/categorical,>5000,,,95%
+SDS,kontakter,hovedspeciale_ind,,text/categorical,5-10,,,0%
+SDS,kontakter,region_ind,,int32,5-10,1080.66,1085.02,0%
+SDS,kontakter,dato_indberetning,,date,1000-5000,2018,2026,0%
+SDS,kontakter,lprindberetningssystem,,text/categorical,suppressed (<5 distinct),,,0%
+SDS,laboratorieproevesvar,PATIENTID,,int32,high-cardinality — suppressed,999763.23,1086636.24,0%
+SDS,laboratorieproevesvar,Analysiscode,,text/categorical,1000-5000,,,0%
+SDS,laboratorieproevesvar,Samplevalue,,text/categorical,>5000,,,0%
+SDS,laboratorieproevesvar,Unit,,text/categorical,100-500,,,0%
+SDS,laboratorieproevesvar,Resulttype,,text/categorical,suppressed (<5 distinct),,,0%
+SDS,laboratorieproevesvar,Resultvalidation,,text/categorical,suppressed (<5 distinct),,,0%
+SDS,laboratorieproevesvar,Referenceinterval_Lowerlimit,,text/categorical,500-1000,,,0%
+SDS,laboratorieproevesvar,Referenceinterval_Upperlimit,,text/categorical,1000-5000,,,0%
+SDS,laboratorieproevesvar,Operator,,text/categorical,suppressed (<5 distinct),,,0%
+SDS,laboratorieproevesvar,Samplingdate,,date,>5000,2008,2026,0%
+SDS,laboratorieproevesvar,Samplingtime,,text/categorical,1000-5000,,,0%
+SDS,laboratorieproevesvar,Laboratorium_Idcode,,text/categorical,50-100,,,0%
+SDS,laboratorieproevesvar,Rekvirent_Id,,text/categorical,>5000,,,0%
+SDS,laboratorieproevesvar,Rekvirent_ID_type,,text/categorical,suppressed (<5 distinct),,,0%
+SDS,laegemiddel,Varenummer_DRUGID,,text/categorical,high-cardinality — suppressed,,,0%
+SDS,laegemiddel,Vare_Beskrivelse,,text/categorical,>5000,,,0%
+SDS,laegemiddel,Styrke_Beskrivelse,,text/categorical,1000-5000,,,0%
+SDS,laegemiddel,Styrke_Numerisk,,float64,100-500,-475574.03,5464762.87,10%
+SDS,laegemiddel,Styrke_Enhed,,text/categorical,50-100,,,0%
+SDS,laegemiddel,Enhed_Stoerrelse,,text/categorical,10-50,,,0%
+SDS,laegemiddel,Administrationsvej_Kode,,text/categorical,10-50,,,0%
+SDS,laegemiddel,Administrationsvej_Beskrivelse,,text/categorical,10-50,,,0%
+SDS,laegemiddel,Pakningsstoerrelse,,text/categorical,100-500,,,0%
+SDS,laegemiddel,Pakningsstoerrelse_Beskrivelse,,text/categorical,1000-5000,,,0%
+SDS,laegemiddel,Pakningsstoerrelse_Gruppe,,text/categorical,5-10,,,0%
+SDS,laegemiddel,ATC_Kode,,text/categorical,1000-5000,,,0%
+SDS,laegemiddel,ATC_Beskrivelse,,text/categorical,1000-5000,,,0%
+SDS,laegemiddel,ATC5_Kode,,text/categorical,1000-5000,,,0%
+SDS,laegemiddel,ATC5_Beskrivelse,,text/categorical,1000-5000,,,0%
+SDS,laegemiddel,LaegemiddelForm,,text/categorical,100-500,,,0%
+SDS,laegemiddel,LaegemiddelForm_Undergruppe,,text/categorical,10-50,,,0%
+SDS,laegemiddel,LaegemiddelForm_Hovedgruppe,,text/categorical,5-10,,,0%
+SDS,laegemiddel,ATC_Gruppeniveau_1,,text/categorical,10-50,,,0%
+SDS,laegemiddel,ATC_Gruppeniveau_2,,text/categorical,100-500,,,0%
+SDS,laegemiddel,Seponerings_Note,,text/categorical,10-50,,,85%
+SDS,laegemiddel,Seponerings_Tekst_Niveau_1,,text/categorical,10-50,,,0%
+SDS,laegemiddel,Seponerings_Tekst_Niveau_2,,text/categorical,10-50,,,0%
+SDS,laegemiddel,Delpakning_Beskrivelse,,text/categorical,suppressed (<5 distinct),,,0%
+SDS,laegemiddel,Volume,,float64,500-1000,-377.93,10315.85,0%
+SDS,laegemiddel,Volume_Enhed_Kode,,text/categorical,10-50,,,0%
+SDS,laegemiddel,Volume_Enhed_Beskrivelse,,text/categorical,10-50,,,0%
+SDS,laegemiddeloplysninger,atc,,text/categorical,1000-5000,,,0%
+SDS,laegemiddeloplysninger,atc1,,text/categorical,10-50,,,0%
+SDS,laegemiddeloplysninger,vnr,,text/categorical,high-cardinality — suppressed,,,0%
+SDS,laegemiddeloplysninger,pname,,text/categorical,>5000,,,0%
+SDS,laegemiddeloplysninger,packsize,,float64,100-500,-44149.34,451105.3,5%
+SDS,laegemiddeloplysninger,packtext,,text/categorical,>5000,,,0%
+SDS,laegemiddeloplysninger,packtype,,text/categorical,50-100,,,0%
+SDS,laegemiddeloplysninger,volume,,float64,1000-5000,-29527.51,388060.45,20%
+SDS,laegemiddeloplysninger,voltypetxt,,text/categorical,10-50,,,0%
+SDS,laegemiddeloplysninger,voltypecode,,text/categorical,10-50,,,0%
+SDS,laegemiddeloplysninger,streng,,text/categorical,1000-5000,,,0%
+SDS,laegemiddeloplysninger,strunit,,text/categorical,50-100,,,0%
+SDS,laegemiddeloplysninger,strnum,,float64,100-500,-329591.42,5457078.3,20%
+SDS,laegemiddeloplysninger,sizeunit,,text/categorical,10-50,,,0%
+SDS,laegemiddeloplysninger,dosf_lt,,text/categorical,500-1000,,,0%
+SDS,laegemiddeloplysninger,dosform,,text/categorical,500-1000,,,0%
+SDS,laegemiddeloplysninger,drugid,,text/categorical,>5000,,,0%
+SDS,laegemiddeloplysninger,lmsubgr,,text/categorical,1000-5000,,,0%
+SDS,laegemiddeloplysninger,abc,,text/categorical,suppressed (<5 distinct),,,0%
+SDS,laegemiddeloplysninger,whoadmvejtxt,,text/categorical,10-50,,,0%
+SDS,laegemiddeloplysninger,whoadmvej,,text/categorical,10-50,,,0%
+SDS,laegemiddeloplysninger,stopdate,,date,1000-5000,1977,2026,50%
+SDS,organisationer,kode,,text/categorical,>5000,,,0%
+SDS,organisationer,kodetype,,text/categorical,suppressed (<5 distinct),,,0%
+SDS,organisationer,region,,text/categorical,5-10,,,0%
+SDS,organisationer,region_tekst,,text/categorical,5-10,,,0%
+SDS,organisationer,sorenhed,,text/categorical,>5000,,,0%
+SDS,organisationer,sorenhed_tekst,,text/categorical,>5000,,,0%
+SDS,organisationer,sorenhed_type,,text/categorical,50-100,,,0%
+SDS,organisationer,institutionsejer,,text/categorical,>5000,,,0%
+SDS,organisationer,institutionsejer_tekst,,text/categorical,>5000,,,0%
+SDS,organisationer,institutionsejer_type,,text/categorical,5-10,,,0%
+SDS,organisationer,institutionsejer_region,,text/categorical,5-10,,,0%
+SDS,organisationer,sundhedsinstitution,,text/categorical,>5000,,,0%
+SDS,organisationer,sundhedsinstitution_tekst,,text/categorical,>5000,,,0%
+SDS,organisationer,org_enhed_niveau1,,text/categorical,>5000,,,0%
+SDS,organisationer,org_enhed_niveau1_tekst,,text/categorical,>5000,,,0%
+SDS,organisationer,org_enhed_niveau2,,text/categorical,>5000,,,0%
+SDS,organisationer,org_enhed_niveau2_tekst,,text/categorical,>5000,,,0%
+SDS,organisationer,org_enhed_niveau3,,text/categorical,>5000,,,0%
+SDS,organisationer,org_enhed_niveau3_tekst,,text/categorical,>5000,,,0%
+SDS,organisationer,org_enhed_niveau4,,text/categorical,>5000,,,0%
+SDS,organisationer,org_enhed_niveau4_tekst,,text/categorical,>5000,,,0%
+SDS,organisationer,org_enhed_niveau5,,text/categorical,>5000,,,0%
+SDS,organisationer,org_enhed_niveau5_tekst,,text/categorical,>5000,,,0%
+SDS,organisationer,org_enhed_niveau6,,text/categorical,>5000,,,0%
+SDS,organisationer,org_enhed_niveau6_tekst,,text/categorical,>5000,,,0%
+SDS,organisationer,org_enhed_niveau7,,text/categorical,1000-5000,,,0%
+SDS,organisationer,org_enhed_niveau7_tekst,,text/categorical,1000-5000,,,0%
+SDS,organisationer,org_enhed_niveau8,,text/categorical,100-500,,,0%
+SDS,organisationer,org_enhed_niveau8_tekst,,text/categorical,100-500,,,0%
+SDS,organisationer,org_enhed_niveau9,,text/categorical,10-50,,,0%
+SDS,organisationer,org_enhed_niveau9_tekst,,text/categorical,10-50,,,0%
+SDS,organisationer,org_enhed_niveau10,,text/categorical,suppressed (<5 distinct),,,0%
+SDS,organisationer,org_enhed_niveau10_tekst,,text/categorical,suppressed (<5 distinct),,,0%
+SDS,organisationer,org_enhed_niveau11,,text/categorical,suppressed (<5 distinct),,,0%
+SDS,organisationer,org_enhed_niveau11_tekst,,text/categorical,suppressed (<5 distinct),,,0%
+SDS,organisationer,org_enhed_niveau12,,text/categorical,suppressed (<5 distinct),,,0%
+SDS,organisationer,org_enhed_niveau12_tekst,,text/categorical,suppressed (<5 distinct),,,0%
+SDS,organisationer,hovedspeciale,,text/categorical,50-100,,,0%
+SDS,organisationer,speciale2,,text/categorical,50-100,,,0%
+SDS,organisationer,speciale3,,text/categorical,50-100,,,0%
+SDS,organisationer,speciale4,,text/categorical,10-50,,,0%
+SDS,organisationer,speciale5,,text/categorical,10-50,,,0%
+SDS,organisationer,speciale6,,text/categorical,10-50,,,0%
+SDS,organisationer,speciale7,,text/categorical,10-50,,,0%
+SDS,organisationer,speciale8,,text/categorical,10-50,,,0%
+SDS,organisationer,speciale_samlet,,text/categorical,500-1000,,,0%
+SDS,organisationer,dato_lukket,,date,1000-5000,2006,9999,0%
+SDS,organisationer,shak_sgh,,text/categorical,1000-5000,,,0%
+SDS,organisationer,shak_sgh_tekst,,text/categorical,1000-5000,,,0%
+SDS,organisationer,shak_afd,,text/categorical,1000-5000,,,0%
+SDS,organisationer,shak_afd_tekst,,text/categorical,1000-5000,,,0%
+SDS,organisationer,shak_afs,,text/categorical,>5000,,,0%
+SDS,organisationer,shak_afs_tekst,,text/categorical,>5000,,,0%
+SDS,organisationer,ydernummer,,text/categorical,>5000,,,0%
+SDS,organisationer,gyldig_fra,,date,>5000,1899,2026,0%
+SDS,organisationer,gyldig_til,,date,>5000,1956,10000,0%
+SDS,patient,patientid,,int64,high-cardinality — suppressed,997771.47,1086391.69,0%
+SDS,patient,sex,,text/categorical,suppressed (<5 distinct),,,0%
+SDS,patient,date_birth,,date,>5000,1902,2025,0%
+SDS,patient,create_date,,date,10-50,2022,2026,85%
+SDS,procedurer_andre,dw_ek_forloeb,,Int64,>5000,-3249609.0,226761227.54,95%
+SDS,procedurer_andre,dw_ek_kontakt,,Int64,high-cardinality — suppressed,-54607937.01,609204476.68,5%
+SDS,procedurer_andre,procedurekode,,text/categorical,>5000,,,0%
+SDS,procedurer_andre,proceduretype,,text/categorical,suppressed (<5 distinct),,,0%
+SDS,procedurer_andre,procedurekode_parent,,text/categorical,1000-5000,,,0%
+SDS,procedurer_andre,proceduretype_parent,,text/categorical,suppressed (<5 distinct),,,0%
+SDS,procedurer_andre,sorenhed_pro,,Int64,>5000,-18069675828116.33,1604581363801762.0,0%
+SDS,procedurer_andre,region_pro,,Int64,5-10,1080.55,1090.43,0%
+SDS,procedurer_andre,dato_start,,date,1000-5000,2018,2026,0%
+SDS,procedurer_andre,tidspunkt_start,,text/categorical,>5000,,,0%
+SDS,procedurer_andre,dato_slut,,date,1000-5000,2017,2027,100%
+SDS,procedurer_andre,tidspunkt_slut,,text/categorical,1000-5000,,,100%
+SDS,procedurer_andre,dato_indberetning,,date,1000-5000,2019,2027,0%
+SDS,procedurer_andre,tidspunkt_indberetning,,text/categorical,>5000,,,0%
+SDS,procedurer_andre,lprindberetningssystem,,text/categorical,suppressed (<5 distinct),,,0%
+SDS,procedurer_kirurgi,dw_ek_forloeb,,Int64,100-500,-7620431.2,236766649.34,100%
+SDS,procedurer_kirurgi,dw_ek_kontakt,,Int64,high-cardinality — suppressed,-21996523.87,610348215.82,0%
+SDS,procedurer_kirurgi,procedurekode,,text/categorical,>5000,,,0%
+SDS,procedurer_kirurgi,proceduretype,,text/categorical,suppressed (<5 distinct),,,0%
+SDS,procedurer_kirurgi,procedurekode_parent,,text/categorical,1000-5000,,,0%
+SDS,procedurer_kirurgi,proceduretype_parent,,text/categorical,suppressed (<5 distinct),,,0%
+SDS,procedurer_kirurgi,sorenhed_pro,,Int64,1000-5000,-25140327379606.28,1617716359060038.0,0%
+SDS,procedurer_kirurgi,dato_start,,date,1000-5000,2017,2027,0%
+SDS,procedurer_kirurgi,tidspunkt_start,,text/categorical,>5000,,,0%
+SDS,procedurer_kirurgi,dato_slut,,date,1000-5000,2017,2026,95%
+SDS,procedurer_kirurgi,tidspunkt_slut,,text/categorical,1000-5000,,,95%
+SDS,procedurer_kirurgi,dato_indberetning,,date,1000-5000,2019,2026,0%
+SDS,procedurer_kirurgi,tidspunkt_indberetning,,text/categorical,>5000,,,0%
+SDS,procedurer_kirurgi,lprindberetningssystem,,text/categorical,suppressed (<5 distinct),,,0%
+SDS,proevesvaroptaelling,Periode,,text/categorical,50-100,,,0%
+SDS,proevesvaroptaelling,Laboratorium,,text/categorical,50-100,,,0%
+SDS,proevesvaroptaelling,Speciale,,text/categorical,suppressed (<5 distinct),,,0%
+SDS,proevesvaroptaelling,Region,,text/categorical,5-10,,,0%
+SDS,proevesvaroptaelling,Antal,,Int64,high-cardinality — suppressed,-1002588.23,11812115.07,0%
+SDS,proevesvaroptaelling,Opdateringsdato,,date,suppressed (<5 distinct),suppressed,suppressed,0%
+SDS,resultater,dw_ek_kontakt,,Int64,high-cardinality — suppressed,-27444926.27,580068672.23,0%
+SDS,resultater,dw_ek_forloeb,,Int64,10-50,-19413233.14,233291551.56,100%
+SDS,resultater,triggertype,,text/categorical,suppressed (<5 distinct),,,0%
+SDS,resultater,triggerkode,,text/categorical,500-1000,,,0%
+SDS,resultater,indberetningstype,,text/categorical,10-50,,,0%
+SDS,resultater,indberetningsstatus,,text/categorical,suppressed (<5 distinct),,,0%
+SDS,resultater,resultattype,,text/categorical,50-100,,,0%
+SDS,resultater,resultatvaerdi,,text/categorical,>5000,,,0%
+SDS,resultater,sorenhed_ans,,Int64,1000-5000,3871684829173.3,1692130325740424.2,0%
+SDS,resultater,dato_resultat,,date,1000-5000,2018,2027,30%
+SDS,resultater,tidspunkt_resultat,,text/categorical,1000-5000,,,30%
+SDS,resultater,dato_indberetning,,date,1000-5000,2019,2026,0%
+SDS,resultater,tidspunkt_indberetning,,text/categorical,>5000,,,0%
+SDS,resultater,lprindberetningssystem,,text/categorical,suppressed (<5 distinct),,,0%
+SDS,t_adm,K_RECNUM,,float64,high-cardinality — suppressed,-17798208802.62,365581533398.07,0%
+SDS,t_adm,PATIENTID,,int32,high-cardinality — suppressed,997594.37,1084844.59,0%
+SDS,t_adm,C_PATTYPE,,int32,suppressed (<5 distinct),suppressed,suppressed,0%
+SDS,t_adm,C_SGH,,int32,100-500,1096.38,8630.56,0%
+SDS,t_adm,C_AFD,,text/categorical,1000-5000,,,0%
+SDS,t_adm,D_INDDTO,,date,>5000,1979,2020,0%
+SDS,t_adm,V_INDTIME,,Int64,10-50,-1.87,23.5,10%
+SDS,t_adm,D_HENDTO,,date,>5000,1955,2019,5%
+SDS,t_adm,C_INDM,,float64,suppressed (<5 distinct),suppressed,suppressed,50%
+SDS,t_adm,D_UDDTO,,date,>5000,2002,2020,0%
+SDS,t_adm,C_UDM,,text/categorical,10-50,,,0%
+SDS,t_adm,C_KONTAARS,,float64,5-10,0.31,9.15,80%
+SDS,t_adm,C_HENM,,text/categorical,10-50,,,0%
+SDS,t_adm,V_UDTIME,,Int64,10-50,-0.92,25.2,10%
+SDS,t_adm,V_BEHDAGE,,Int64,100-500,-74.39,2198.22,10%
+SDS,t_adm,V_SENGDAGE,,Int64,100-500,-79.42,2097.53,10%
+SDS,t_adm,C_ADIAG,,text/categorical,>5000,,,0%
+SDS,t_adm,V_INDMINUT,,Int64,50-100,-4.08,59.01,10%
+SDS,t_adm,C_SPEC,,float64,10-50,-5.68,107.09,0%
+SDS,t_adm,C_BLOK,,float64,5-10,-7.04,105.9,0%
+SDS,t_adm,C_SGHAMT,,int32,10-50,9.85,85.12,0%
+SDS,t_adm,C_HSGH,,float64,100-500,-230.8,10269.53,55%
+SDS,t_adm,C_HAFD,,text/categorical,1000-5000,,,0%
+SDS,t_atc,PATIENTID,,int32,high-cardinality — suppressed,999366.82,1071145.75,0%
+SDS,t_atc,C_KODE,,text/categorical,high-cardinality — suppressed,,,0%
+SDS,t_diag,V_RECNUM,,Int64,high-cardinality — suppressed,-19430317186.86,357361961612.54,0%
+SDS,t_diag,C_DIAG,,text/categorical,>5000,,,0%
+SDS,t_diag,C_DIAGTYPE,,text/categorical,5-10,,,0%
+SDS,t_diag,C_TILDIAG,,text/categorical,>5000,,,0%
+SDS,t_dodsaarsag_2,PATIENTID,,int32,high-cardinality — suppressed,992884.31,1086233.25,0%
+SDS,t_dodsaarsag_2,D_DODSDATO,,date,>5000,1999,2021,10%
+SDS,t_dodsaarsag_2,D_FINDEDATO,,date,500-1000,2001,2021,95%
+SDS,t_dodsaarsag_2,D_STATDATO,,date,>5000,2001,2022,0%
+SDS,t_dodsaarsag_2,C_DODTILGRUNDL_ACME,,text/categorical,1000-5000,,,0%
+SDS,t_dodsaarsag_2,C_DOD_1A,,text/categorical,500-1000,,,0%
+SDS,t_dodsaarsag_2,C_DOD_1B,,text/categorical,500-1000,,,0%
+SDS,t_dodsaarsag_2,C_DOD_1C,,text/categorical,500-1000,,,0%
+SDS,t_dodsaarsag_2,C_DOD_1D,,text/categorical,500-1000,,,0%
+SDS,t_dodsaarsag_2,V_ALDER,,int32,100-500,-9.4,109.61,0%
+SDS,t_dodsaarsag_2,C_REGION,,int32,5-10,1080.64,1085.18,0%
+SDS,t_dodsaarsag_2,C_DOD_21,,text/categorical,500-1000,,,0%
+SDS,t_dodsaarsag_2,C_DOD_22,,text/categorical,500-1000,,,0%
+SDS,t_dodsaarsag_2,C_DOD_23,,text/categorical,500-1000,,,0%
+SDS,t_dodsaarsag_2,C_DOD_24,,text/categorical,100-500,,,0%
+SDS,t_dodsaarsag_2,C_DOD_25,,text/categorical,5-10,,,0%
+SDS,t_dodsaarsag_2,C_DOD_26,,text/categorical,suppressed (<5 distinct),,,0%
+SDS,t_dodsaarsag_2,C_DOD_27,,text/categorical,suppressed (<5 distinct),,,0%
+SDS,t_dodsaarsag_2,C_DOD_28,,text/categorical,suppressed (<5 distinct),,,100%
+SDS,t_dodsaarsag_2,C_LISTEA,,text/categorical,10-50,,,0%
+SDS,t_dodsaarsag_2,C_LISTEB,,text/categorical,100-500,,,0%
+SDS,t_dodsaarsag_2,C_DODSMAADE,,int32,5-10,-0.18,5.47,0%
+SDS,t_psyk_adm,K_RECNUM,,float64,high-cardinality — suppressed,-13711389880.28,362216623717.83,0%
+SDS,t_psyk_adm,PATIENTID,,int32,high-cardinality — suppressed,992767.26,1083152.69,0%
+SDS,t_psyk_adm,D_INDDTO,,date,>5000,1990,2019,0%
+SDS,t_psyk_adm,V_INDTIME,,Int64,10-50,-0.92,24.52,0%
+SDS,t_psyk_adm,V_INDMINUT,,Int64,50-100,-0.64,61.93,0%
+SDS,t_psyk_adm,D_UDDTO,,date,>5000,2002,2019,0%
+SDS,t_psyk_adm,V_UDTIME,,Int64,10-50,-1.96,24.35,0%
+SDS,t_psyk_adm,D_HENDTO,,date,>5000,1988,2020,20%
+SDS,t_psyk_adm,C_SGH,,int32,10-50,1023.08,8052.5,0%
+SDS,t_psyk_adm,C_AFD,,text/categorical,500-1000,,,0%
+SDS,t_psyk_adm,C_SGHAMT,,int32,10-50,12.46,83.6,0%
+SDS,t_psyk_adm,C_HSGH,,float64,50-100,1072.58,8446.17,65%
+SDS,t_psyk_adm,C_HAFD,,text/categorical,500-1000,,,0%
+SDS,t_psyk_adm,C_HENM,,text/categorical,10-50,,,0%
+SDS,t_psyk_adm,C_INDM,,float64,suppressed (<5 distinct),suppressed,suppressed,50%
+SDS,t_psyk_adm,C_UDM,,text/categorical,10-50,,,0%
+SDS,t_psyk_adm,C_ADIAG,,text/categorical,500-1000,,,0%
+SDS,t_psyk_adm,C_KONTAARS,,float64,5-10,0.61,9.2,70%
+SDS,t_psyk_adm,C_PATTYPE,,int32,suppressed (<5 distinct),suppressed,suppressed,0%
+SDS,t_psyk_adm,C_SPEC,,int32,suppressed (<5 distinct),suppressed,suppressed,0%
+SDS,t_psyk_adm,C_BLOK,,float64,suppressed (<5 distinct),suppressed,suppressed,0%
+SDS,t_psyk_adm,V_BEHDAGE,,Int64,100-500,-15.91,2703.97,0%
+SDS,t_psyk_adm,V_SENGDAGE,,Int64,100-500,-4.67,2714.45,0%
+SDS,t_psyk_diag,V_RECNUM,,Int64,high-cardinality — suppressed,-26100045861.9,372879434138.39,0%
+SDS,t_psyk_diag,C_DIAG,,text/categorical,1000-5000,,,0%
+SDS,t_psyk_diag,C_TILDIAG,,text/categorical,100-500,,,0%
+SDS,t_psyk_diag,C_DIAGTYPE,,text/categorical,5-10,,,0%
+SDS,t_psyk_sksopr,V_RECNUM,,Int64,high-cardinality — suppressed,-4708639085.66,358199852102.23,0%
+SDS,t_psyk_sksopr,D_ODTO,,date,high-cardinality — suppressed,2002,2019,0%
+SDS,t_psyk_sksopr,V_OTIME,,Int64,10-50,6.12,20.59,0%
+SDS,t_psyk_sksopr,V_OMINUT,,Int64,10-50,-1.38,63.12,0%
+SDS,t_psyk_sksopr,C_OSGH,,Int64,10-50,1000.24,7019.87,0%
+SDS,t_psyk_sksopr,C_OAFD,,text/categorical,10-50,,,0%
+SDS,t_psyk_sksopr,C_OPR,,text/categorical,10-50,,,0%
+SDS,t_psyk_sksopr,C_TILOPR,,text/categorical,10-50,,,0%
+SDS,t_psyk_sksopr,C_OPRART,,text/categorical,5-10,,,0%
+SDS,t_psyk_sksube,V_RECNUM,,Int64,high-cardinality — suppressed,-29373501842.29,384739064576.35,0%
+SDS,t_psyk_sksube,D_ODTO,,date,>5000,1999,2020,0%
+SDS,t_psyk_sksube,V_OTIME,,Int64,10-50,-1.36,23.38,0%
+SDS,t_psyk_sksube,V_OMINUT,,Int64,50-100,-0.24,61.74,0%
+SDS,t_psyk_sksube,C_OSGH,,Int64,50-100,1070.94,8093.52,0%
+SDS,t_psyk_sksube,C_OAFD,,text/categorical,500-1000,,,0%
+SDS,t_psyk_sksube,C_OPR,,text/categorical,500-1000,,,0%
+SDS,t_psyk_sksube,C_TILOPR,,text/categorical,1000-5000,,,0%
+SDS,t_psyk_sksube,C_OPRART,,text/categorical,suppressed (<5 distinct),,,0%
+SDS,t_psyk_udtilsgh,V_RECNUM,,Int64,high-cardinality — suppressed,-23010019232.57,374765282379.69,0%
+SDS,t_psyk_udtilsgh,C_UDTILSGH,,Int64,50-100,1264.56,8230.12,0%
+SDS,t_psyk_udtilsgh,C_UDTILAFD,,text/categorical,500-1000,,,0%
+SDS,t_sksopr,V_RECNUM,,Int64,high-cardinality — suppressed,-26311840518.34,358304981836.3,0%
+SDS,t_sksopr,C_TILOPR,,text/categorical,1000-5000,,,0%
+SDS,t_sksopr,C_OPRART,,text/categorical,5-10,,,0%
+SDS,t_sksopr,D_ODTO,,date,>5000,1930,2020,0%
+SDS,t_sksopr,C_OSGH,,Int64,100-500,645.98,8255.98,0%
+SDS,t_sksopr,C_OAFD,,text/categorical,1000-5000,,,0%
+SDS,t_sksopr,C_OPR,,text/categorical,>5000,,,0%
+SDS,t_sksopr,V_OTIME,,Int64,10-50,-0.13,24.28,5%
+SDS,t_sksopr,V_OMINUT,,Int64,50-100,-5.64,60.7,5%
+SDS,t_sksube,V_RECNUM,,Int64,high-cardinality — suppressed,-1340871637.74,361899903048.31,0%
+SDS,t_sksube,C_TILOPR,,text/categorical,>5000,,,0%
+SDS,t_sksube,C_OPRART,,text/categorical,suppressed (<5 distinct),,,0%
+SDS,t_sksube,D_ODTO,,date,>5000,1995,2020,0%
+SDS,t_sksube,C_OSGH,,text/categorical,100-500,,,0%
+SDS,t_sksube,C_OAFD,,text/categorical,1000-5000,,,0%
+SDS,t_sksube,C_OPR,,text/categorical,>5000,,,0%
+SDS,t_sksube,V_OTIME,,Int64,10-50,-1.15,23.36,0%
+SDS,t_sksube,V_OMINUT,,Int64,50-100,-4.56,62.16,0%
+SDS,t_udtilsgh,V_RECNUM,,Int64,high-cardinality — suppressed,-12790167176.47,356073852886.52,0%
+SDS,t_udtilsgh,C_UDTILSGH,,Int64,100-500,619.24,10383.37,0%
+SDS,t_udtilsgh,C_UDTILAFD,,text/categorical,1000-5000,,,0%
+SDS,tumor_aarlig,PATIENTID,,int32,high-cardinality — suppressed,996021.92,1084068.19,0%
+SDS,tumor_aarlig,Borger_koen,,int32,suppressed (<5 distinct),suppressed,suppressed,0%
+SDS,tumor_aarlig,Borger_foedselsdato,,date,>5000,1902,2024,0%
+SDS,tumor_aarlig,Borger_alder_diagnosedato,,date,100-500,1969,1971,0%
+SDS,tumor_aarlig,Borger_bopael_region_kode,,float64,5-10,1080.83,1086.09,0%
+SDS,tumor_aarlig,Diagnosedato,,date,>5000,2001,2024,0%
+SDS,tumor_aarlig,Diagnoseaar,,int32,10-50,2000.96,2025.98,0%
+SDS,tumor_aarlig,Diagnosemaaned,,int32,10-50,0.46,12.55,0%
+SDS,tumor_aarlig,Tumornummer,,int32,5-10,0.86,8.66,0%
+SDS,tumor_aarlig,Diagnose_kode_ICD10,,text/categorical,100-500,,,0%
+SDS,tumor_aarlig,Morfologi_ICDO3,,text/categorical,100-500,,,0%
+SDS,tumor_aarlig,TNM_T,,text/categorical,50-100,,,0%
+SDS,tumor_aarlig,TNM_N,,text/categorical,10-50,,,0%
+SDS,tumor_aarlig,TNM_M,,text/categorical,10-50,,,0%
+SDS,tumor_aarlig,Tumor_udbredelse,,text/categorical,10-50,,,0%
+SDS,tumor_aarlig,Udbredelsesklassifikation,,text/categorical,suppressed (<5 distinct),,,0%
+SDS,tumor_aarlig,Ann_Arbor_stadie,,text/categorical,10-50,,,0%
+SDS,tumor_aarlig,Lateralitet,,text/categorical,5-10,,,0%
+SDS,tumor_aarlig,Makroskopisk_grundlag,,text/categorical,10-50,,,0%
+SDS,tumor_aarlig,Mikroskopisk_grundlag,,text/categorical,10-50,,,0%
+SDS,tumor_aarlig,Gradering,,text/categorical,10-50,,,0%
+SDS,tumor_aarlig,Cancer_diag_grp_ICD10_overordnet,,int32,10-50,-38.67,1016.39,0%
+SDS,tumor_aarlig,Cancer_diag_grp_ICD10,,int32,50-100,-28.01,1032.85,0%
+SDS,tumor_aarlig,Cancer_diag_grp_KP,,int32,10-50,-6.95,105.37,0%
+SDS,vaevregistrering,PATIENTID,,int32,high-cardinality — suppressed,998042.3,1082566.35,0%
+SDS,vaevregistrering,Flag_Tilmeldt,,int32,suppressed (<5 distinct),suppressed,suppressed,0%
+SP,adthændelser,PATIENTID,,int32,high-cardinality — suppressed,994862.17,1085413.29,0%
+SP,adthændelser,DEATH_DATE,,date,>5000,2016,2026,55%
+SP,adthændelser,EVENT_TYPE_NAME,,text/categorical,5-10,,,0%
+SP,adthændelser,EFFECTIVE_TIME,,date,>5000,2016,2025,0%
+SP,adthændelser,REGION_NAME1,,text/categorical,suppressed (<5 distinct),,,0%
+SP,adthændelser,HOSPITAL_AREA_NAME1,,text/categorical,10-50,,,5%
+SP,adthændelser,AFDELING_NAME,,text/categorical,100-500,,,25%
+SP,adthændelser,ID_NAME,,text/categorical,1000-5000,,,0%
+SP,adthændelser,HOSPITAL_AREA_ID,,float64,10-50,0.2,23.81,0%
+SP,adthændelser,KONTAKT_START_LOCAL_DTTM,,date,>5000,2014,2026,0%
+SP,adthændelser,KONTAKT_END_LOCAL_DTTM,,date,>5000,2015,2025,0%
+SP,adthændelser,HOSPITAL_AREA_NAME2,,text/categorical,10-50,,,0%
+SP,adthændelser,REGION_NAME2,,text/categorical,suppressed (<5 distinct),,,0%
+SP,adthændelser,ADMISSION_TYPE,,text/categorical,suppressed (<5 distinct),,,0%
+SP,adthændelser,PATIENT_CLASS,,text/categorical,suppressed (<5 distinct),,,0%
+SP,adthændelser,Aktionsdiagnose,,text/categorical,>5000,,,5%
+SP,adthændelser,Bidiagnose,,text/categorical,>5000,,,65%
+SP,aktiveproblemlistediagnoser,PATIENTID,,int32,high-cardinality — suppressed,995437.1,1085122.39,0%
+SP,aktiveproblemlistediagnoser,CURRENT_ICD10_LIST,,text/categorical,>5000,,,0%
+SP,aktiveproblemlistediagnoser,DX_NAME,,text/categorical,>5000,,,0%
+SP,aktiveproblemlistediagnoser,NOTED_DATE,,date,>5000,1840,2026,0%
+SP,alleprøvesvar,PATIENTID,,int32,high-cardinality — suppressed,995811.81,1083904.26,0%
+SP,alleprøvesvar,PAT_ENC_CSN_KEY,,text/categorical,>5000,,,0%
+SP,alleprøvesvar,PROC_NAME,,text/categorical,>5000,,,0%
+SP,alleprøvesvar,EXTERNAL_NAME,,text/categorical,>5000,,,0%
+SP,alleprøvesvar,COMPONENT,,text/categorical,1000-5000,,,20%
+SP,alleprøvesvar,SPECIMN_TAKEN_TIME,,date,>5000,1996,2106,0%
+SP,alleprøvesvar,RESULT_TIME,,date,>5000,2002,2026,0%
+SP,alleprøvesvar,ORD_VALUE,,text/categorical,>5000,,,0%
+SP,behandlingskontakterogdiagnoser,PATIENTID,,int32,high-cardinality — suppressed,993660.99,1084556.6,0%
+SP,behandlingskontakterogdiagnoser,PAT_ENC_CSN_KEY,,text/categorical,high-cardinality — suppressed,,,0%
+SP,behandlingskontakterogdiagnoser,SKSKode,,text/categorical,>5000,,,0%
+SP,behandlingskontakterogdiagnoser,DX_NAME,,text/categorical,>5000,,,0%
+SP,behandlingskontakterogdiagnoser,Start_date_of_diagnosis,,date,1000-5000,1932,2023,65%
+SP,behandlingskontakterogdiagnoser,Kontaktdato,,date,1000-5000,2006,2062,0%
+SP,behandlingskontakterogdiagnoser,DiagnoseType,,text/categorical,suppressed (<5 distinct),,,0%
+SP,behandlingskontakterogdiagnoser,HOSPITAL_AREA_NAME,,text/categorical,10-50,,,0%
+SP,behandlingskontakterogdiagnoser,REGION_NAME,,text/categorical,suppressed (<5 distinct),,,0%
+SP,behandlingsniveau,PATIENTID,,int32,high-cardinality — suppressed,993008.03,1079216.76,0%
+SP,behandlingsniveau,Best./ord.-ID,,int32,high-cardinality — suppressed,-110258545.34,1894906596.5,0%
+SP,behandlingsniveau,Aktiv-dato,,date,high-cardinality — suppressed,2015,2026,0%
+SP,behandlingsniveau,Seponeret-dato,,date,>5000,2015,2026,35%
+SP,behandlingsniveau,Behandlingsniveau,,text/categorical,1000-5000,,,0%
+SP,behandlingsniveau,HOSPITAL_AREA_NAME,,text/categorical,10-50,,,0%
+SP,behandlingsniveau,REGION_NAME,,text/categorical,suppressed (<5 distinct),,,0%
+SP,behandlingsplaner1,PATIENTID,,int32,high-cardinality — suppressed,994580.28,1079214.28,0%
+SP,behandlingsplaner1,Plan_ID,,int32,high-cardinality — suppressed,-3965.05,242775.17,0%
+SP,behandlingsplaner1,Plan_navn,,text/categorical,>5000,,,0%
+SP,behandlingsplaner1,Protokol_type,,text/categorical,1000-5000,,,0%
+SP,behandlingsplaner1,Plan_type,,text/categorical,suppressed (<5 distinct),,,0%
+SP,behandlingsplaner1,Status,,text/categorical,suppressed (<5 distinct),,,0%
+SP,behandlingsplaner1,Behandlingslinje,,text/categorical,10-50,,,30%
+SP,behandlingsplaner1,Beahndlingsmaal,,text/categorical,suppressed (<5 distinct),,,30%
+SP,behandlingsplaner1,Planlagte_serier,,float64,50-100,-10.84,122.37,5%
+SP,behandlingsplaner1,Plan_start_dato,,date,1000-5000,2001,2027,0%
+SP,behandlingsplaner1,Plan_afbrudt_dato,,date,high-cardinality — suppressed,2015,2025,20%
+SP,behandlingsplaner1,Afbrudt_aarsag,,text/categorical,10-50,,,20%
+SP,behandlingsplaner1,Behandlingsstartdato,,date,1000-5000,2001,2027,0%
+SP,behandlingsplaner1,Behandlingsslutdato,,date,1000-5000,2008,2040,30%
+SP,behandlingsplaner1,Tilhoerende_diagnosekode,,text/categorical,1000-5000,,,0%
+SP,behandlingsplaner2,PATIENTID,,int32,high-cardinality — suppressed,999442.21,1078441.96,0%
+SP,behandlingsplaner2,Plan_ID,,int32,>5000,-3364.97,241848.11,0%
+SP,behandlingsplaner2,Serie_navn,,text/categorical,1000-5000,,,0%
+SP,behandlingsplaner2,Serie_nummer,,int32,100-500,-9.98,123.6,0%
+SP,behandlingsplaner2,Serie_status,,text/categorical,suppressed (<5 distinct),,,0%
+SP,behandlingsplaner2,Serie_start,,date,>5000,2001,2040,0%
+SP,billeddiagnostiskeundersoegelser1,PATIENTID,,int32,high-cardinality — suppressed,994753.56,1080983.15,0%
+SP,billeddiagnostiskeundersoegelser1,Best_Ord_ID,,int32,high-cardinality — suppressed,-168942113.23,1853105548.98,0%
+SP,billeddiagnostiskeundersoegelser1,Status,,text/categorical,suppressed (<5 distinct),,,0%
+SP,billeddiagnostiskeundersoegelser1,Bestillingstidspunkt,,date,high-cardinality — suppressed,2015,2026,0%
+SP,billeddiagnostiskeundersoegelser1,Udfoerttidspunkt,,date,high-cardinality — suppressed,2012,2026,10%
+SP,billeddiagnostiskeundersoegelser1,Bestillingsnavn,,text/categorical,1000-5000,,,0%
+SP,billeddiagnostiskeundersoegelser1,BLD-Kode,,text/categorical,1000-5000,,,0%
+SP,billeddiagnostiskeundersoegelser1,SKS,,text/categorical,500-1000,,,55%
+SP,billeddiagnostiskeundersoegelser1,PDF,,text/categorical,high-cardinality — suppressed,,,0%
+SP,billeddiagnostiskeundersoegelser1,HOSPITAL_AREA_NAME,,text/categorical,10-50,,,0%
+SP,billeddiagnostiskeundersoegelser1,REGION_NAME,,text/categorical,suppressed (<5 distinct),,,0%
+SP,billeddiagnostiskeundersoegelser2,PATIENTID,,int32,high-cardinality — suppressed,998281.19,1078610.11,0%
+SP,billeddiagnostiskeundersoegelser2,Best_Ord_ID,,int32,>5000,-171911336.46,1734647281.65,0%
+SP,billeddiagnostiskeundersoegelser2,Status,,text/categorical,suppressed (<5 distinct),,,0%
+SP,billeddiagnostiskeundersoegelser2,Bestillingstidspunkt,,date,>5000,2014,2025,0%
+SP,billeddiagnostiskeundersoegelser2,Udfoerttidspunkt,,date,>5000,2005,2026,45%
+SP,billeddiagnostiskeundersoegelser2,Bestillingsnavn,,text/categorical,1000-5000,,,0%
+SP,billeddiagnostiskeundersoegelser2,BLD-Kode,,text/categorical,1000-5000,,,0%
+SP,billeddiagnostiskeundersoegelser2,SKS,,text/categorical,1000-5000,,,20%
+SP,billeddiagnostiskeundersoegelser2,Beskrivelse,,text/categorical,>5000,,,65%
+SP,billeddiagnostiskeundersoegelser2,Linje,,float64,500-1000,-22.19,719.77,55%
+SP,billeddiagnostiskeundersoegelser2,HOSPITAL_AREA_NAME,,text/categorical,10-50,,,0%
+SP,billeddiagnostiskeundersoegelser2,REGION_NAME,,text/categorical,suppressed (<5 distinct),,,0%
+SP,bloddyrkning1,PATIENTID,,int32,high-cardinality — suppressed,997793.69,1084163.06,0%
+SP,bloddyrkning1,Best_Ord_ID,,int32,high-cardinality — suppressed,-69499114.22,1848302496.3,0%
+SP,bloddyrkning1,Type,,text/categorical,100-500,,,5%
+SP,bloddyrkning1,Komponentnavn,,text/categorical,500-1000,,,0%
+SP,bloddyrkning1,Proeveresultat,,text/categorical,>5000,,,20%
+SP,bloddyrkning1,Proevetagningstidspunkt,,date,>5000,2007,2106,0%
+SP,bloddyrkning1,Proevesvarstidspunkt,,date,>5000,2009,2025,20%
+SP,bloddyrkning1,HOSPITAL_AREA_NAME,,text/categorical,10-50,,,5%
+SP,bloddyrkning1,REGION_NAME,,text/categorical,suppressed (<5 distinct),,,0%
+SP,bloddyrkning2,PATIENTID,,int32,high-cardinality — suppressed,999534.84,1078670.08,0%
+SP,bloddyrkning2,Best_Ord_ID,,int32,>5000,-94851761.25,1792010599.5,0%
+SP,bloddyrkning2,Type,,text/categorical,100-500,,,0%
+SP,bloddyrkning2,Komponentnavn,,text/categorical,10-50,,,25%
+SP,bloddyrkning2,Resultat_tekst,,text/categorical,1000-5000,,,0%
+SP,bloddyrkning2,Proevetagningstidspunkt,,date,>5000,2011,2025,0%
+SP,bloddyrkning2,Proevesvarstidspunkt,,date,>5000,2011,2025,0%
+SP,bloddyrkning2,Linje_nummer,,int32,10-50,0.64,18.31,0%
+SP,bloddyrkning2,Raekke_nummer,,int32,10-50,0.66,12.61,0%
+SP,bloddyrkning3,PATIENTID,,int32,high-cardinality — suppressed,996328.57,1083995.36,0%
+SP,bloddyrkning3,Best_Ord_ID,,int32,>5000,-10308949.02,1754834115.97,0%
+SP,bloddyrkning3,NPN_REQ_ID,,text/categorical,>5000,,,0%
+SP,bloddyrkning3,Type,,text/categorical,100-500,,,0%
+SP,bloddyrkning3,Organisme,,text/categorical,500-1000,,,0%
+SP,bloddyrkning3,Antibiotika,,text/categorical,100-500,,,0%
+SP,bloddyrkning3,Sensitivitet_resultat,,text/categorical,5-10,,,0%
+SP,bloddyrkning3,Provetagningstidspunkt,,date,>5000,2012,2026,0%
+SP,bloddyrkning3,Provesvarsdato,,date,1000-5000,2016,2025,0%
+SP,bloddyrkning4,PATIENTID,,int32,high-cardinality — suppressed,999020.15,1083362.12,0%
+SP,bloddyrkning4,Best_Ord_ID,,int32,>5000,-35237112.75,1817135376.92,0%
+SP,bloddyrkning4,Kliniske_oplysninger,,text/categorical,>5000,,,5%
+SP,bloddyrkning4,Linje,,int32,10-50,0.27,10.04,0%
+SP,cll_journalnotater_del_2,Note_ID,,float64,high-cardinality — suppressed,-383828492.45,9313289399.93,0%
+SP,cll_journalnotater_del_2,Dato,,date,high-cardinality — suppressed,2016,2026,0%
+SP,cll_journalnotater_del_2,Handling,,text/categorical,10-50,,,0%
+SP,flytningshistorik,PATIENTID,,int32,high-cardinality — suppressed,999932.11,1082974.07,0%
+SP,flytningshistorik,Tidspunkt,,date,>5000,2015,2026,0%
+SP,flytningshistorik,REGION_NAME,,text/categorical,suppressed (<5 distinct),,,0%
+SP,flytningshistorik,Hospital,,text/categorical,10-50,,,0%
+SP,flytningshistorik,Overafdeling,,text/categorical,100-500,,,0%
+SP,flytningshistorik,Afsnit,,text/categorical,1000-5000,,,0%
+SP,flytningshistorik,Hændelse,,text/categorical,5-10,,,0%
+SP,flytningshistorik,PAT_ENC_CSN_KEY,,text/categorical,>5000,,,0%
+SP,itaophold,PATIENTID,,int32,high-cardinality — suppressed,992860.46,1083720.01,0%
+SP,itaophold,Aktionsdiagnose,,text/categorical,1000-5000,,,0%
+SP,itaophold,DX_NAME,,text/categorical,1000-5000,,,0%
+SP,itaophold,RESPIRATORSTART,,date,1000-5000,2016,2026,50%
+SP,itaophold,RESPIRATOREND,,date,1000-5000,2016,2026,50%
+SP,itaophold,ICU_STAY_START,,date,1000-5000,2016,2026,0%
+SP,itaophold,ICU_STAY_END,,date,1000-5000,2016,2025,0%
+SP,itaophold,REGION_NAME,,text/categorical,suppressed (<5 distinct),,,0%
+SP,itaophold,OVERAFDELING_NAME,,text/categorical,10-50,,,0%
+SP,itaophold,OVERAFDELING_ID,,int32,10-50,-7249.42,139917.35,0%
+SP,itaophold,ICU_DEP,,text/categorical,10-50,,,0%
+SP,itaophold,AFSNIT_NAME,,text/categorical,10-50,,,0%
+SP,itaophold,AFSNIT_KORTNAVN,,text/categorical,10-50,,,0%
+SP,itaophold,AFSNIT_ID,,int32,10-50,-36026.5,1069529.77,0%
+SP,itaophold,resp_YN,,int32,suppressed (<5 distinct),suppressed,suppressed,0%
+SP,ordineretmedicin,PATIENTID,,int32,high-cardinality — suppressed,992760.76,1083015.97,0%
+SP,ordineretmedicin,PAT_ENC_CSN_KEY,,text/categorical,>5000,,,0%
+SP,ordineretmedicin,ORDER_MED_ID,,int32,high-cardinality — suppressed,-154543053.62,1876955247.8,0%
+SP,ordineretmedicin,PEND_ACTION_C,,float64,suppressed (<5 distinct),suppressed,suppressed,90%
+SP,ordineretmedicin,ORDER_STATUS_C,,float64,5-10,1.21,11.52,5%
+SP,ordineretmedicin,IS_PENDING_ORD_YN,,text/categorical,suppressed (<5 distinct),,,100%
+SP,ordineretmedicin,IS_HELD_ORDER_C,,float64,suppressed (<5 distinct),suppressed,suppressed,100%
+SP,ordineretmedicin,HV_DISCRETE_DOSE,,text/categorical,1000-5000,,,10%
+SP,ordineretmedicin,ORDER_START_TIME,,date,>5000,2000,2046,0%
+SP,ordineretmedicin,ORDER_END_TIME,,date,>5000,1839,2125,5%
+SP,ordineretmedicin,MEDICATION_ID,,int32,>5000,-77786543.83,1078240454.22,0%
+SP,ordineretmedicin,NAME,,text/categorical,>5000,,,0%
+SP,ordineretmedicin,ATC,,text/categorical,1000-5000,,,0%
+SP,ordineretmedicin,ATC5,,text/categorical,1000-5000,,,0%
+SP,ordineretmedicin,ATC4,,text/categorical,500-1000,,,0%
+SP,ordineretmedicin,PLAN_ID,,float64,>5000,-18680.67,237062.87,80%
+SP,ordineretmedicin,REGION_NAME,,text/categorical,suppressed (<5 distinct),,,0%
+SP,ordineretmedicin,HOSPITAL_AREA_NAME,,text/categorical,10-50,,,0%
+SP,patient,patientid,,float64,high-cardinality — suppressed,995555.62,1084214.35,0%
+SP,patient,sex,,text/categorical,suppressed (<5 distinct),,,0%
+SP,patient,date_birth,,date,>5000,1902,2026,0%
+SP,patient,create_date,,date,10-50,2022,2026,85%
+SP,socialhx,PATIENTID,,int32,high-cardinality — suppressed,993361.39,1080030.99,0%
+SP,socialhx,RegistringsDato,,date,1000-5000,2015,2026,0%
+SP,socialhx,Ryger,,text/categorical,5-10,,,0%
+SP,socialhx,PakkerOmDagen,,float64,50-100,-0.95,25.81,75%
+SP,socialhx,Drikker,,text/categorical,5-10,,,25%
+SP,socialhx,Damper,,text/categorical,suppressed (<5 distinct),,,0%
+SP,socialhx,SorteringPåDato,,date,100-500,1969,1971,0%
+SP,vitaleværdier,PATIENTID,,int32,high-cardinality — suppressed,996108.59,1079991.61,0%
+SP,vitaleværdier,PAT_ENC_CSN_KEY,,text/categorical,>5000,,,0%
+SP,vitaleværdier,FSD_ID,,int32,>5000,-5227954.33,63649172.32,0%
+SP,vitaleværdier,LINE,,int32,>5000,-3435.82,35424.8,0%
+SP,vitaleværdier,FSD_ID_LINE,,text/categorical,high-cardinality — suppressed,,,0%
+SP,vitaleværdier,DISPLAYNAME,,text/categorical,10-50,,,0%
+SP,vitaleværdier,ISACCEPTED_YN,,text/categorical,suppressed (<5 distinct),,,0%
+SP,vitaleværdier,RECORDED_TIME,,date,>5000,2006,2025,0%
+SP,vitaleværdier,FLO_MEAS_ID,,float64,10-50,-240378753.42,3326998901.58,0%
+SP,vitaleværdier,VAL_TYPE_C,,int32,5-10,0.92,8.66,0%
+SP,vitaleværdier,VAL_TYPE_NAME,,text/categorical,5-10,,,0%
+SP,vitaleværdier,MEAS_VALUE,,text/categorical,>5000,,,0%
+SP,vitaleværdier,TAKEN_USER_ID,,text/categorical,>5000,,,0%
+SP,vitaleværdier,FLT_ID,,float64,100-500,-3102109316.66,327234725403.07,0%
+SP,vitaleværdier,TEMPLATE_NAME,,text/categorical,100-500,,,0%
+SP,vitaleværdier,MEAS_VALUE_clean,,text/categorical,1000-5000,,,0%
+SP,vitaleværdier,NumericValue,,float64,500-1000,-45424996803904.67,503249460976234.9,10%
+SUNDK,cll,PATIENTID,,int64,high-cardinality — suppressed,995536.79,1077836.11,0%
+SUNDK,cll,Org_rap,,text/categorical,10-50,,,0%
+SUNDK,cll,Region,,float64,10-50,64.13,1114.87,0%
+SUNDK,cll,CPR_Doedsdato,,date,1000-5000,2007,2025,60%
+SUNDK,cll,CPR_Opdat_dt,,date,suppressed (<5 distinct),suppressed,suppressed,0%
+SUNDK,cll,KMregisdoed,,text/categorical,suppressed (<5 distinct),,,0%
+SUNDK,cll,Reg_FAMCLL,,text/categorical,suppressed (<5 distinct),,,50%
+SUNDK,cll,Reg_Diagnose_dt,,date,1000-5000,2007,2025,0%
+SUNDK,cll,Reg_KnoglemarvsUndersoegelse,,text/categorical,suppressed (<5 distinct),,,0%
+SUNDK,cll,Reg_ULSCANNING,,text/categorical,suppressed (<5 distinct),,,50%
+SUNDK,cll,Reg_CTSCANNING,,text/categorical,suppressed (<5 distinct),,,50%
+SUNDK,cll,Reg_LYMFOCYTFORDOBLIN,,text/categorical,suppressed (<5 distinct),,,90%
+SUNDK,cll,Reg_Umuteret,,text/categorical,suppressed (<5 distinct),,,0%
+SUNDK,cll,Reg_FISH,,text/categorical,suppressed (<5 distinct),,,0%
+SUNDK,cll,Reg_Del13q14,,text/categorical,suppressed (<5 distinct),,,20%
+SUNDK,cll,Reg_Trisomi12,,text/categorical,suppressed (<5 distinct),,,20%
+SUNDK,cll,Reg_Del11q,,text/categorical,suppressed (<5 distinct),,,20%
+SUNDK,cll,Reg_Del17p,,text/categorical,suppressed (<5 distinct),,,20%
+SUNDK,cll,Reg_TP53,,text/categorical,suppressed (<5 distinct),,,45%
+SUNDK,cll,Reg_ZAP70,,text/categorical,suppressed (<5 distinct),,,10%
+SUNDK,cll,Reg_CD38Positiv,,text/categorical,suppressed (<5 distinct),,,5%
+SUNDK,cll,Reg_Beta2Microglobulin,,text/categorical,suppressed (<5 distinct),,,0%
+SUNDK,cll,Reg_Leukocyttal,,float64,1000-5000,-58294.59,31960414.66,50%
+SUNDK,cll,Reg_Hypogammaglobulinami,,text/categorical,suppressed (<5 distinct),,,50%
+SUNDK,cll,Reg_BinetStadium,,text/categorical,suppressed (<5 distinct),,,0%
+SUNDK,cll,Reg_Performancestatus,,float64,5-10,-0.18,4.29,0%
+SUNDK,cll,Reg_Behandling,,text/categorical,suppressed (<5 distinct),,,0%
+SUNDK,cll,Beh_Anaemi,,text/categorical,suppressed (<5 distinct),,,70%
+SUNDK,cll,Beh_Thrombocytopeni,,text/categorical,suppressed (<5 distinct),,,70%
+SUNDK,cll,Beh_Lymfadenopati,,text/categorical,suppressed (<5 distinct),,,70%
+SUNDK,cll,Beh_Splenomegali,,text/categorical,suppressed (<5 distinct),,,70%
+SUNDK,cll,Beh_StigendeLymfocytose,,text/categorical,suppressed (<5 distinct),,,70%
+SUNDK,cll,Beh_Leukocyttal,,float64,500-1000,-28.74,687.23,80%
+SUNDK,cll,Beh_LymfocytFordoblingstid,,text/categorical,suppressed (<5 distinct),,,70%
+SUNDK,cll,Beh_Vaegttab,,text/categorical,suppressed (<5 distinct),,,70%
+SUNDK,cll,Beh_Feber,,text/categorical,suppressed (<5 distinct),,,70%
+SUNDK,cll,Beh_UdtaltTraethed,,text/categorical,suppressed (<5 distinct),,,70%
+SUNDK,cll,Beh_Nattesved,,text/categorical,suppressed (<5 distinct),,,70%
+SUNDK,cll,Beh_AndreFundSymptomer,,text/categorical,suppressed (<5 distinct),,,70%
+SUNDK,cll,Beh_Kemo_Fludarabin,,text/categorical,suppressed (<5 distinct),,,75%
+SUNDK,cll,Beh_Kemo_Chlorambucil,,text/categorical,suppressed (<5 distinct),,,75%
+SUNDK,cll,Beh_Kemo_Bendamustin,,text/categorical,suppressed (<5 distinct),,,75%
+SUNDK,cll,Beh_Kemo_other,,text/categorical,suppressed (<5 distinct),,,75%
+SUNDK,cll,Beh_Kemo_none,,text/categorical,suppressed (<5 distinct),,,70%
+SUNDK,cll,Beh_Immunterapi,,text/categorical,5-10,,,70%
+SUNDK,cll,Beh_TargeteretBeh_Ibrutinib,,text/categorical,suppressed (<5 distinct),,,75%
+SUNDK,cll,Beh_TargeteretBeh_idelalisib,,text/categorical,suppressed (<5 distinct),,,75%
+SUNDK,cll,Beh_TargeteretBeh_venetoclax,,text/categorical,suppressed (<5 distinct),,,75%
+SUNDK,cll,Beh_TargeteretBeh_acalabrutinib,,text/categorical,suppressed (<5 distinct),,,75%
+SUNDK,cll,Beh_TargeteretBeh_Other,,text/categorical,suppressed (<5 distinct),,,75%
+SUNDK,cll,Beh_TargeteretBeh_None,,text/categorical,suppressed (<5 distinct),,,70%
+SUNDK,cll,Beh_IndikationKemoterapi,,text/categorical,suppressed (<5 distinct),,,80%
+SUNDK,cll,Beh_Behandling_Start_dt,,date,1000-5000,2007,2025,70%
+SUNDK,cll,Beh_Responsevaluering,,text/categorical,5-10,,,70%
+SUNDK,cll,Beh_Responsevaluering_dt,,date,1000-5000,2008,2026,75%
+SUNDK,cll,Beh_FISH_TP53,,text/categorical,suppressed (<5 distinct),,,80%
+SUNDK,cll,Beh_Del17p,,text/categorical,suppressed (<5 distinct),,,90%
+SUNDK,cll,Beh_TRANSPLANT,,float64,suppressed (<5 distinct),suppressed,suppressed,85%
+SUNDK,cll,Beh_TRANSPDATO,,date,10-50,2009,2016,100%
+SUNDK,cll,Beh_TP53Mutation,,text/categorical,suppressed (<5 distinct),,,90%
+SUNDK,cll,Beh_PatientProtokol,,text/categorical,suppressed (<5 distinct),,,70%
+SUNDK,cll,Beh_PatientProtokolAarsag,,float64,suppressed (<5 distinct),suppressed,suppressed,70%
+SUNDK,cll,Beh_Behandling_slut_dt,,date,1000-5000,2008,2025,75%
+SUNDK,cll,Beh_MRD,,text/categorical,suppressed (<5 distinct),,,85%
+SUNDK,cll,Beh_Doedsdato,,date,100-500,2007,2024,100%
+SUNDK,cll,Rec_NyBehandling_dt,,date,500-1000,2008,2025,90%
+SUNDK,cll,Rec_FISH_TP53,,text/categorical,suppressed (<5 distinct),,,90%
+SUNDK,cll,Rec_Immunterapi,,text/categorical,5-10,,,95%
+SUNDK,cll,Rec_Kemo_Fludarabin,,text/categorical,suppressed (<5 distinct),,,90%
+SUNDK,cll,Rec_Kemo_Chlorambucil,,text/categorical,suppressed (<5 distinct),,,90%
+SUNDK,cll,Rec_Kemo_Bendamustin,,text/categorical,suppressed (<5 distinct),,,90%
+SUNDK,cll,Rec_Kemo_other,,text/categorical,suppressed (<5 distinct),,,90%
+SUNDK,cll,Rec_Kemo_none,,text/categorical,suppressed (<5 distinct),,,90%
+SUNDK,cll,Rec_PatientProtokol,,text/categorical,suppressed (<5 distinct),,,95%
+SUNDK,cll,Rec_PatientProtokolAarsag,,float64,suppressed (<5 distinct),suppressed,suppressed,95%
+SUNDK,cll,FU_PatientDoed,,text/categorical,suppressed (<5 distinct),,,85%
+SUNDK,cll,FU_Doedsdato,,date,500-1000,2000,2026,90%
+SUNDK,cll,FU_Doedsaarsag,,text/categorical,suppressed (<5 distinct),,,90%
+SUNDK,cll,FU_PatientAfsluttet,,text/categorical,suppressed (<5 distinct),,,95%
+SUNDK,cll,Charlson_Index,,int64,10-50,-0.89,17.34,0%
+SUNDK,damyda,...1,,int64,high-cardinality — suppressed,-1729.77,78360.36,0%
+SUNDK,damyda,PATIENTID,,int64,high-cardinality — suppressed,998209.13,1080140.38,0%
+SUNDK,damyda,createddate,,date,5-10,2023,2026,90%
+SUNDK,damyda,Kommunenr,,float64,100-500,8.42,872.43,0%
+SUNDK,damyda,Region,,text/categorical,5-10,,,0%
+SUNDK,damyda,IND_Beh,,text/categorical,suppressed (<5 distinct),,,0%
+SUNDK,damyda,IND_Relaps,,text/categorical,suppressed (<5 distinct),,,0%
+SUNDK,damyda,IND_FU,,text/categorical,suppressed (<5 distinct),,,0%
+SUNDK,damyda,IND_Cyt,,text/categorical,suppressed (<5 distinct),,,0%
+SUNDK,damyda,Tid_Diag_Pbeh,,float64,100-500,-6029.58,80098.96,55%
+SUNDK,damyda,Tid_Diag_Prog,,float64,1000-5000,-1948.83,5619.48,75%
+SUNDK,damyda,Diagnosedato,,date,1000-5000,2005,2024,0%
+SUNDK,damyda,Stadie,,float64,suppressed (<5 distinct),suppressed,suppressed,15%
+SUNDK,damyda,CPR_Doedsdato,,date,1000-5000,1989,2026,50%
+SUNDK,damyda,CPR_Status,,float64,suppressed (<5 distinct),suppressed,suppressed,100%
+SUNDK,damyda,CPR_Opdat_dt,,date,suppressed (<5 distinct),suppressed,suppressed,0%
+SUNDK,damyda,lpr_ind_dt,,date,1000-5000,2004,2025,40%
+SUNDK,damyda,inAML,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,inCLL,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,inLYFO,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,inMPDS,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,Reg_id,,int64,high-cardinality — suppressed,-133224.34,3442691.96,0%
+SUNDK,damyda,Reg_OrganisationKode_SOR,,int64,10-50,188105038771898.53,1134627477177376.0,0%
+SUNDK,damyda,Reg_OrganisationKode_Shak,,text/categorical,10-50,,,0%
+SUNDK,damyda,Reg_Diagnose,,text/categorical,5-10,,,0%
+SUNDK,damyda,Reg_Diagnose_dt,,date,1000-5000,2004,2024,0%
+SUNDK,damyda,Reg_TidligereMGUS,,text/categorical,suppressed (<5 distinct),,,50%
+SUNDK,damyda,Reg_TidligereMGUS_dt,,date,100-500,1985,2024,100%
+SUNDK,damyda,Reg_Hoejde,,float64,50-100,-10.88,206.23,60%
+SUNDK,damyda,Reg_Vaegt,,float64,500-1000,-12.81,146.19,60%
+SUNDK,damyda,Reg_ProcentKlonalePlasmaceller,,float64,100-500,-10.13,102.02,40%
+SUNDK,damyda,Reg_PaavistPlasmacytomAnden,,text/categorical,suppressed (<5 distinct),,,90%
+SUNDK,damyda,Reg_PCINFMARV,,text/categorical,suppressed (<5 distinct),,,60%
+SUNDK,damyda,Reg_Karyotypning_gennemfoert,,text/categorical,suppressed (<5 distinct),,,40%
+SUNDK,damyda,Reg_KARYOTYPE,,float64,5-10,0.42,7.19,95%
+SUNDK,damyda,Reg_FISH,,text/categorical,5-10,,,60%
+SUNDK,damyda,Reg_CYTOGENRES,,text/categorical,500-1000,,,90%
+SUNDK,damyda,Reg_Knogleforandringer,,text/categorical,suppressed (<5 distinct),,,0%
+SUNDK,damyda,Reg_Knogleforandringer_type,,float64,5-10,-0.83,9.63,0%
+SUNDK,damyda,Reg_SammenfaldCorpora,,text/categorical,suppressed (<5 distinct),,,0%
+SUNDK,damyda,Reg_AndreKnogleundersoegelse,,text/categorical,suppressed (<5 distinct),,,0%
+SUNDK,damyda,Reg_Knogleundersoegelser_scinti,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,Reg_Knogleundersoegelser_dexa,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,Reg_Knogleundersoegelser_mri,,text/categorical,suppressed (<5 distinct),,,80%
+SUNDK,damyda,Reg_Knogleundersoegelser_ct,,text/categorical,suppressed (<5 distinct),,,60%
+SUNDK,damyda,Reg_Knogleundersoegelser_pet,,text/categorical,suppressed (<5 distinct),,,90%
+SUNDK,damyda,Reg_Knogleundersoegelser_other,,text/categorical,suppressed (<5 distinct),,,95%
+SUNDK,damyda,Reg_AndenKnogleundersoegelse,,text/categorical,10-50,,,100%
+SUNDK,damyda,Reg_MedullaertTvaersnitSyndrom,,text/categorical,suppressed (<5 distinct),,,45%
+SUNDK,damyda,Reg_ExtramedullaerMyelom,,text/categorical,suppressed (<5 distinct),,,45%
+SUNDK,damyda,Reg_Amyloidose,,text/categorical,suppressed (<5 distinct),,,35%
+SUNDK,damyda,Reg_Neuropati,,text/categorical,suppressed (<5 distinct),,,40%
+SUNDK,damyda,Reg_Hyperviskositet,,text/categorical,suppressed (<5 distinct),,,45%
+SUNDK,damyda,Reg_Dialysekraevende,,text/categorical,suppressed (<5 distinct),,,45%
+SUNDK,damyda,Reg_BAKTINF,,text/categorical,suppressed (<5 distinct),,,80%
+SUNDK,damyda,Reg_Mkomponent,,text/categorical,suppressed (<5 distinct),,,0%
+SUNDK,damyda,Reg_UrinMKomponent,,text/categorical,suppressed (<5 distinct),,,0%
+SUNDK,damyda,Reg_UrinMKomponent_gL,,float64,100-500,-58.2,833.99,80%
+SUNDK,damyda,Reg_UrinMKomponent_gD,,float64,100-500,-3.6,37.02,90%
+SUNDK,damyda,Reg_MaterialeBiobank,,text/categorical,suppressed (<5 distinct),,,10%
+SUNDK,damyda,Reg_Materiale_serum,,text/categorical,suppressed (<5 distinct),,,90%
+SUNDK,damyda,Reg_Materiale_frozen,,text/categorical,suppressed (<5 distinct),,,90%
+SUNDK,damyda,Reg_Materiale_notfrozen,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,Reg_Materiale_isolated,,text/categorical,suppressed (<5 distinct),,,95%
+SUNDK,damyda,Reg_Materiale_marrowCell,,text/categorical,suppressed (<5 distinct),,,95%
+SUNDK,damyda,Reg_Materiale_rna,,text/categorical,suppressed (<5 distinct),,,95%
+SUNDK,damyda,Reg_Materiale_dna,,text/categorical,suppressed (<5 distinct),,,95%
+SUNDK,damyda,Reg_Materiale_marrowPlasma,,text/categorical,suppressed (<5 distinct),,,90%
+SUNDK,damyda,Reg_Materiale_other,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,Reg_Haemoglobin,,float64,100-500,-1.58,13.47,0%
+SUNDK,damyda,Reg_Beta2Microglobulin_gl,,float64,500-1000,-6.89,92.88,30%
+SUNDK,damyda,Reg_Beta2Microglobulin_nMoll,,float64,1000-5000,-222.99,3816.74,70%
+SUNDK,damyda,Reg_Albumin_gl,,float64,100-500,-4.72,108.49,5%
+SUNDK,damyda,Reg_Albumin_mMoll,,float64,100-500,-8.1,805.94,90%
+SUNDK,damyda,Reg_Creatinin_mikmoll,,float64,500-1000,-162.18,2083.96,0%
+SUNDK,damyda,Reg_Creatinin_mmoll,,float64,100-500,-1.07,1.24,95%
+SUNDK,damyda,Reg_HvilkenCalcium,,text/categorical,suppressed (<5 distinct),,,90%
+SUNDK,damyda,Reg_CalciumAlbuminkorrigeret,,float64,100-500,-1.55,6.48,70%
+SUNDK,damyda,Reg_CalciumIoniseret,,float64,100-500,-1.37,4.97,10%
+SUNDK,damyda,Reg_CReaktivtProtein_gl,,float64,500-1000,-78.34,1731.85,0%
+SUNDK,damyda,Reg_CReaktivtProtein_nMoll,,float64,100-500,-5.02,1443.25,95%
+SUNDK,damyda,Reg_LDH,,float64,500-1000,-590.45,6895.45,0%
+SUNDK,damyda,Reg_IgA_gl,,float64,1000-5000,-5.37,311.25,5%
+SUNDK,damyda,Reg_IgA_mikmoll,,float64,100-500,-32.8,496.12,95%
+SUNDK,damyda,Reg_IgG_gl,,float64,1000-5000,-15.95,195.21,5%
+SUNDK,damyda,Reg_IgG_mikmoll,,float64,100-500,-13.03,890.99,95%
+SUNDK,damyda,Reg_IgM_gl,,float64,500-1000,-8.86,100.93,5%
+SUNDK,damyda,Reg_IgM_mikmoll,,float64,50-100,-1.62,14.94,95%
+SUNDK,damyda,Reg_IgD,,float64,10-50,-997.7,11606.71,100%
+SUNDK,damyda,Reg_IgE,,float64,suppressed (<5 distinct),suppressed,suppressed,100%
+SUNDK,damyda,Reg_FRIKAEDEGL,,float64,100-500,-4.5,54.39,100%
+SUNDK,damyda,Reg_FRIKAEDEMIKMO,,float64,suppressed (<5 distinct),suppressed,suppressed,100%
+SUNDK,damyda,Reg_FrieKappaKaeder,,float64,1000-5000,-1653.17,88210.35,20%
+SUNDK,damyda,Reg_FrieLambdaKaeder,,float64,1000-5000,-8130.39,134121.31,20%
+SUNDK,damyda,Reg_PerformanceStatus,,float64,5-10,-0.0,4.29,0%
+SUNDK,damyda,Reg_PlanlagtBeh_none,,text/categorical,suppressed (<5 distinct),,,80%
+SUNDK,damyda,Reg_PlanlagtBeh_Cyklophosphamid,,text/categorical,suppressed (<5 distinct),,,95%
+SUNDK,damyda,Reg_PlanlagtBeh_Melfalan,,text/categorical,suppressed (<5 distinct),,,95%
+SUNDK,damyda,Reg_PlanlagtBeh_Bendamustin,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,Reg_PlanlagtBeh_Adriamycin,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,Reg_PlanlagtBeh_Straalebeh,,text/categorical,suppressed (<5 distinct),,,95%
+SUNDK,damyda,Reg_PlanlagtBeh_Zolendronat,,text/categorical,suppressed (<5 distinct),,,85%
+SUNDK,damyda,Reg_PlanlagtBeh_Pamidronat,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,Reg_PlanlagtBeh_Denosumab,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,Reg_PlanlagtBeh_MelfalanStamcell,,text/categorical,suppressed (<5 distinct),,,95%
+SUNDK,damyda,Reg_PlanlagtBeh_Allogen,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,Reg_Planlagtbeh_Elotuzumab,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,Reg_PlanlagtBeh_Daratumumab,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,Reg_PlanlagtBeh_Isatuximab,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,Reg_PlanlagtBeh_Panobinostat,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,Reg_PlanlagtBeh_Thalidomid,,text/categorical,suppressed (<5 distinct),,,95%
+SUNDK,damyda,Reg_PlanlagtBeh_Pomalidomid,,text/categorical,suppressed (<5 distinct),,,95%
+SUNDK,damyda,Reg_PlanlagtBeh_Lenalidomid,,text/categorical,suppressed (<5 distinct),,,95%
+SUNDK,damyda,Reg_PlanlagtBeh_Bortezomib,,text/categorical,suppressed (<5 distinct),,,70%
+SUNDK,damyda,Reg_PlanlagtBeh_Carfilzomib,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,Reg_PlanlagtBeh_Ixazomib,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,Reg_PlanlagtBeh_Steroid,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,Reg_PlanlagtBeh_other,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,Reg_PlanlagtBeh_Cytosstatika,,text/categorical,suppressed (<5 distinct),,,85%
+SUNDK,damyda,Reg_PlanlagtBeh_bisfosfonater,,text/categorical,suppressed (<5 distinct),,,85%
+SUNDK,damyda,Reg_PlanlagtBeh_AutoStam,,text/categorical,suppressed (<5 distinct),,,95%
+SUNDK,damyda,Reg_PlanlagtBeh_Antal,,float64,5-10,-0.19,7.11,55%
+SUNDK,damyda,Reg_SPECOVRBEH,,text/categorical,50-100,,,100%
+SUNDK,damyda,Reg_Behkraevende,,text/categorical,suppressed (<5 distinct),,,90%
+SUNDK,damyda,Reg_Behkraevende_dt,,date,100-500,2004,2025,100%
+SUNDK,damyda,PB_id,,float64,>5000,-75887.14,2384889.99,55%
+SUNDK,damyda,IND_Beh_kilde,,text/categorical,suppressed (<5 distinct),,,55%
+SUNDK,damyda,PB_OrganisationKode_SOR,,float64,10-50,214912053224335.7,1129011050266693.0,55%
+SUNDK,damyda,PB_OrganisationKode_Shak,,text/categorical,10-50,,,55%
+SUNDK,damyda,PB_PerformanceStatus,,float64,5-10,-0.28,4.25,95%
+SUNDK,damyda,PB_IkkeBehandlingskraevende,,text/categorical,suppressed (<5 distinct),,,95%
+SUNDK,damyda,PB_Manifestekomp_Hypercal,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,PB_Manifestekomp_Marvrelaps,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,PB_Manifestekomp_OsteoFoci,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,PB_Manifestekomp_MedulTvaer,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,PB_Manifestekomp_MKomp,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,PB_Manifestekomp_EkstraMedul,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,PB_Manifestekomp_PlasmaLeu,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,PB_Manifestekomp_KliniskUraemi,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,PB_Manifestekomp_KroniskUraemi,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,PB_Manifestekomp_Amyloidose,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,PB_Manifestekomp_Neuropati,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,PB_Manifestekomp_HyperViskosi,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,PB_Behandling_Cyklophosphamid,,text/categorical,suppressed (<5 distinct),,,95%
+SUNDK,damyda,PB_Behandling_Bendamustin,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,PB_Manifestekomp_Antal,,float64,suppressed (<5 distinct),suppressed,suppressed,100%
+SUNDK,damyda,PB_Behandling_Adriamycin,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,PB_Behandling_Melfalan,,text/categorical,suppressed (<5 distinct),,,95%
+SUNDK,damyda,PB_Behandling_Straalebeh,,text/categorical,suppressed (<5 distinct),,,90%
+SUNDK,damyda,PB_Behandling_Zolendronat,,text/categorical,suppressed (<5 distinct),,,85%
+SUNDK,damyda,PB_Behandling_Pamidronat,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,PB_Behandling_MelfalanStamcelle,,text/categorical,suppressed (<5 distinct),,,95%
+SUNDK,damyda,PB_Behandling_Allogen,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,PB_Behandling_Denosumab,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,PB_Behandling_Elotuzumab,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,PB_Behandling_Daratumumab,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,PB_Behandling_Isatuximab,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,PB_Behandling_Panobinostat,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,PB_Behandling_Thalidomid,,text/categorical,suppressed (<5 distinct),,,95%
+SUNDK,damyda,PB_Behandling_Lenalidomid,,text/categorical,suppressed (<5 distinct),,,90%
+SUNDK,damyda,PB_Behandling_Pomalidomid,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,PB_Behandling_Bortezomib,,text/categorical,suppressed (<5 distinct),,,75%
+SUNDK,damyda,PB_Behandling_Carfilzomib,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,PB_Behandling_Ixazomib,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,PB_Behandling_Steroid,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,PB_Behandling_Cytosstatika,,text/categorical,suppressed (<5 distinct),,,80%
+SUNDK,damyda,PB_Behandling_bisfosfonater,,text/categorical,suppressed (<5 distinct),,,85%
+SUNDK,damyda,PB_Behandling_AutoStam,,text/categorical,suppressed (<5 distinct),,,95%
+SUNDK,damyda,PB_Behandling_other,,text/categorical,suppressed (<5 distinct),,,95%
+SUNDK,damyda,PB_OevrigBehandling,,text/categorical,100-500,,,95%
+SUNDK,damyda,PB_Behandling_Antal,,float64,5-10,0.43,9.73,55%
+SUNDK,damyda,PB_PrimaerbehandlingStart_dt,,date,1000-5000,2005,2208,55%
+SUNDK,damyda,PB_PrimaerbehandlingSlut_dt,,date,1000-5000,2004,2026,60%
+SUNDK,damyda,PB_UplanlagtBehandling,,text/categorical,suppressed (<5 distinct),,,95%
+SUNDK,damyda,PB_AarsagTillaegUplanlagtBeh,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,PB_AutologeStamcellestoette_dt,,date,1000-5000,2004,2025,90%
+SUNDK,damyda,PB_AutologeStamcellestoette2_dt,,date,100-500,2005,2025,100%
+SUNDK,damyda,PB_Haemoglobin,,float64,50-100,-1.02,10.96,100%
+SUNDK,damyda,PB_Beta2Microglobulin_gl,,float64,10-50,-1.51,23.52,100%
+SUNDK,damyda,PB_Beta2Microglobulin_nMoll,,float64,10-50,-212.8,2629.34,100%
+SUNDK,damyda,PB_Albumin_gl,,float64,10-50,-4.98,56.51,100%
+SUNDK,damyda,PB_Albumin_mMoll,,float64,10-50,-54.53,714.55,100%
+SUNDK,damyda,PB_Creatinin_MikMoll,,float64,100-500,-116.07,1341.84,100%
+SUNDK,damyda,PB_Creatinin_mMoll,,float64,50-100,-1.15,0.62,100%
+SUNDK,damyda,PB_CreatininSeneste,,float64,100-500,-54.03,1030.32,90%
+SUNDK,damyda,PB_UplanlagtBehandling_dt,,date,100-500,2006,2024,95%
+SUNDK,damyda,PB_BehandlingTvaersnit_Straale,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,PB_BehandlingTvaersnit_Operation,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,PB_BehandlingTvaersnit_Cyto,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,PB_BehandlingTvaersnit_antistof,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,PB_BehandlingTvaersnit_none,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,PB_BehandlingMedullaertTvaersnit,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,PB_Koerestolsbruger,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,PB_VedligeholdBeh_Lenalidomid,,text/categorical,suppressed (<5 distinct),,,95%
+SUNDK,damyda,PB_VedligeholdBeh_Pomalidomid,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,PB_VedligeholdBeh_Thalidomid,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,PB_VedligeholdBeh_Bortezomib,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,PB_VedligeholdBeh_Carfilzomib,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,PB_VedligeholdBeh_Steroid,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,PB_VedligeholdBeh_other,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,PB_Behandlingskraevende_dt,,date,100-500,2004,2025,100%
+SUNDK,damyda,PB_MaksimaleRespons,,text/categorical,10-50,,,55%
+SUNDK,damyda,PB_MRD,,text/categorical,suppressed (<5 distinct),,,90%
+SUNDK,damyda,SB_id,,float64,1000-5000,39066.36,2431331.49,80%
+SUNDK,damyda,IND_SB_kilde,,text/categorical,suppressed (<5 distinct),,,80%
+SUNDK,damyda,SB_OrganisationKode_SOR,,float64,5-10,157870657624800.5,1169705344999058.5,100%
+SUNDK,damyda,SB_OrganisationKode_SHAK,,text/categorical,10-50,,,80%
+SUNDK,damyda,SB_Manifestekomp_none,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,SB_Manifestekomp_Marvrelaps,,text/categorical,suppressed (<5 distinct),,,95%
+SUNDK,damyda,SB_Manifestekomp_MKomp,,text/categorical,suppressed (<5 distinct),,,85%
+SUNDK,damyda,SB_Manifestekomp_Hypercal,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,SB_Manifestekomp_OsteoFoci,,text/categorical,suppressed (<5 distinct),,,95%
+SUNDK,damyda,SB_Manifestekomp_MedulTvaer,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,SB_Manifestekomp_EkstraMedul,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,SB_Manifestekomp_PlasmaLeu,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,SB_Manifestekomp_KliniskUraemi,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,SB_Manifestekomp_KroniskUraemi,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,SB_Manifestekomp_Amyloidose,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,SB_Manifestekomp_Neuropati,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,SB_Manifestekomp_HyperViskosi,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,SB_Progressionsstart_dt,,date,1000-5000,2005,2025,75%
+SUNDK,damyda,SB_Behandling_Cyklophosphamid,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,SB_Behandling_Melfalan,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,SB_Behandling_Bendamustin,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,SB_Behandling_Adriamycin,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,SB_Behandling_Straalebeh,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,SB_Behandling_Zolendronat,,text/categorical,suppressed (<5 distinct),,,95%
+SUNDK,damyda,SB_Behandling_Pamidronat,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,SB_Behandling_Denosumab,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,SB_Behandling_MelfalanStamcelle,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,SB_Behandling_Allogen,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,SB_Behandling_Elotuzumab,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,SB_Behandling_Daratumumab,,text/categorical,suppressed (<5 distinct),,,95%
+SUNDK,damyda,SB_Behandling_Isatuximab,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,SB_Behandling_Panobinostat,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,SB_Behandling_Thalidomid,,text/categorical,suppressed (<5 distinct),,,95%
+SUNDK,damyda,SB_Behandling_Lenalidomid,,text/categorical,suppressed (<5 distinct),,,95%
+SUNDK,damyda,SB_Behandling_Pomalidomid,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,SB_Behandling_Bortezomib,,text/categorical,suppressed (<5 distinct),,,95%
+SUNDK,damyda,SB_Behandling_Carfilzomib,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,SB_Behandling_Ixazomib,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,SB_Behandling_Steroid,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,SB_Behandling_Cytosstatika,,text/categorical,suppressed (<5 distinct),,,95%
+SUNDK,damyda,SB_Behandling_bisfosfonater,,text/categorical,suppressed (<5 distinct),,,95%
+SUNDK,damyda,SB_Behandling_AutoStam,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,SB_Behandling_other,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,SB_SekundaerBehandlingstart_dt,,date,1000-5000,2005,2025,80%
+SUNDK,damyda,SB_Respons,,text/categorical,10-50,,,80%
+SUNDK,damyda,SB_UdvikletProgression,,text/categorical,suppressed (<5 distinct),,,95%
+SUNDK,damyda,SB_SenesteBesoegRemission_dt,,date,10-50,1960,1960,100%
+SUNDK,damyda,SB_PatientProtokol,,text/categorical,suppressed (<5 distinct),,,80%
+SUNDK,damyda,SB_UddybProtokol,,float64,suppressed (<5 distinct),suppressed,suppressed,80%
+SUNDK,damyda,FU_id,,float64,1000-5000,-90663.86,2346857.03,75%
+SUNDK,damyda,IND_FU_kilde,,text/categorical,suppressed (<5 distinct),,,75%
+SUNDK,damyda,FU_OrganisationKode_SOR,,float64,5-10,153796253826335.7,1107862850163804.4,100%
+SUNDK,damyda,FU_OrganisationKode_SHAK,,text/categorical,10-50,,,75%
+SUNDK,damyda,FU_AktuelSygdomsstatus,,text/categorical,5-10,,,80%
+SUNDK,damyda,FU_Followup_dt,,date,500-1000,2005,2025,95%
+SUNDK,damyda,FU_Manifestekomp_none,,text/categorical,suppressed (<5 distinct),,,90%
+SUNDK,damyda,FU_Manifestekomp_Marvrelaps,,text/categorical,suppressed (<5 distinct),,,95%
+SUNDK,damyda,FU_Manifestekomp_MKomp,,text/categorical,suppressed (<5 distinct),,,95%
+SUNDK,damyda,FU_Manifestekomp_Hypercal,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,FU_Manifestekomp_OsteoFoci,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,FU_Manifestekomp_MedulTvaer,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,FU_Manifestekomp_EkstraMedul,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,FU_Manifestekomp_PlasmaLeu,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,FU_Manifestekomp_KliniskUraemi,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,FU_Manifestekomp_KroniskUraemi,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,FU_Manifestekomp_Amyloidose,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,FU_Manifestekomp_Neuropati,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,FU_Manifestekomp_HyperViskosi,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,FU_Behandling_none,,text/categorical,suppressed (<5 distinct),,,95%
+SUNDK,damyda,FU_Behandling_Cyklophosphamid,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,FU_Behandling_Melfalan,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,FU_Behandling_Bendamustin,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,FU_Behandling_Adriamycin,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,FU_Behandling_Straalebeh,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,FU_Behandling_Zolendronat,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,FU_Behandling_Pamidronat,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,FU_Behandling_Denosumab,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,FU_Behandling_MelfalanStamcelle,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,FU_Behandling_Allogen,,float64,suppressed (<5 distinct),suppressed,suppressed,100%
+SUNDK,damyda,FU_Behandling_Elotuzumab,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,FU_Behandling_Daratumumab,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,FU_Behandling_Isatuximab,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,FU_Behandling_Panobinostat,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,FU_Behandling_Thalidomid,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,FU_Behandling_Lenalidomid,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,FU_Behandling_Pomalidomid,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,FU_Behandling_Bortezomib,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,FU_Behandling_Carfilzomib,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,FU_Behandling_Ixazomib,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,FU_Behandling_Steroid,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,FU_Behandling_other,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,FU_PerformanceStatus,,float64,5-10,-0.05,4.24,95%
+SUNDK,damyda,FU_Doed_dt,,date,1000-5000,2005,2112,80%
+SUNDK,damyda,FU_Doed_aarsag,,text/categorical,5-10,,,75%
+SUNDK,damyda,FU_Doed_aarsagAnden,,text/categorical,500-1000,,,95%
+SUNDK,damyda,FU_Sektion,,text/categorical,suppressed (<5 distinct),,,80%
+SUNDK,damyda,IND_Cyt_kilde,,text/categorical,suppressed (<5 distinct),,,60%
+SUNDK,damyda,Cyto_OrganisationKode_SOR,,float64,5-10,180329067236407.75,705434283281931.2,90%
+SUNDK,damyda,Cyto_OrganisationKode_SHAK,,text/categorical,10-50,,,60%
+SUNDK,damyda,Cyto_Diagnose_dt,,date,500-1000,2018,2025,90%
+SUNDK,damyda,Cyto_Materiale,,text/categorical,suppressed (<5 distinct),,,80%
+SUNDK,damyda,Cyto_ResultatISCNDefinitioner,,text/categorical,suppressed (<5 distinct),,,60%
+SUNDK,damyda,Cyto_EvtKommentar,,text/categorical,100-500,,,100%
+SUNDK,damyda,Cyto_StrukturForandringer_none,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,Cyto_StrukturForandringer_p13,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,Cyto_StrukturForandringer_p17,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,Cyto_StrukturForandringer_other,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,Cyto_Ploidi,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,Cyto_ISCNKaryotype_String,,text/categorical,100-500,,,90%
+SUNDK,damyda,Cyto_AndreFund_String,,text/categorical,100-500,,,95%
+SUNDK,damyda,Cyto_AntalAnalyseredeMetafaser,,float64,10-50,-5.6,50.18,85%
+SUNDK,damyda,Cyto_AntalAbnormeMetafaser,,float64,10-50,-3.06,26.54,100%
+SUNDK,damyda,Cyto_AntalKlonaleForandringer,,float64,10-50,-3.25,32.62,100%
+SUNDK,damyda,Cyto_FishUdfoert,,text/categorical,suppressed (<5 distinct),,,60%
+SUNDK,damyda,Cyto_HvilkenIdentifikation,,text/categorical,suppressed (<5 distinct),,,70%
+SUNDK,damyda,Cyto_FishProber_FGFR3,,text/categorical,suppressed (<5 distinct),,,80%
+SUNDK,damyda,Cyto_FishProber_CCND1,,text/categorical,suppressed (<5 distinct),,,80%
+SUNDK,damyda,Cyto_FishProber_MBF,,text/categorical,suppressed (<5 distinct),,,90%
+SUNDK,damyda,Cyto_FishProber_MAFB,,text/categorical,suppressed (<5 distinct),,,95%
+SUNDK,damyda,Cyto_FishProber_SplitSignal,,text/categorical,suppressed (<5 distinct),,,70%
+SUNDK,damyda,Cyto_FishProber_13q,,text/categorical,suppressed (<5 distinct),,,75%
+SUNDK,damyda,Cyto_FishProber_TP53,,text/categorical,suppressed (<5 distinct),,,70%
+SUNDK,damyda,Cyto_FishProber_1q21,,text/categorical,suppressed (<5 distinct),,,95%
+SUNDK,damyda,Cyto_FishProber_11q22,,text/categorical,suppressed (<5 distinct),,,85%
+SUNDK,damyda,Cyto_FishProber_other,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,Cyto_FishResultat_FGFR3,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,Cyto_FishResultat_CCND1,,text/categorical,suppressed (<5 distinct),,,95%
+SUNDK,damyda,Cyto_FishResultat_MBF,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,Cyto_FishResultat_MAFB,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,Cyto_FishResultat_SplitSignal,,text/categorical,suppressed (<5 distinct),,,90%
+SUNDK,damyda,Cyto_FishResultat_13q,,text/categorical,suppressed (<5 distinct),,,90%
+SUNDK,damyda,Cyto_FishResultat_TP53,,text/categorical,suppressed (<5 distinct),,,95%
+SUNDK,damyda,Cyto_FishResultat_1q21,,text/categorical,suppressed (<5 distinct),,,90%
+SUNDK,damyda,Cyto_FishResultat_11q22,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,Cyto_FishResultat_other,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,Cyto_FishResultat_none,,text/categorical,suppressed (<5 distinct),,,95%
+SUNDK,damyda,Charlson_Index,,int64,10-50,-0.46,17.57,0%
+SUNDK,damyda,Reg_PlasmaMKomp_IgA_Kappa,,text/categorical,suppressed (<5 distinct),,,90%
+SUNDK,damyda,Reg_PlasmaMKomp_IgA_Lambda,,text/categorical,suppressed (<5 distinct),,,90%
+SUNDK,damyda,Reg_PlasmaMKomp_IgG_Kappa,,text/categorical,suppressed (<5 distinct),,,60%
+SUNDK,damyda,Reg_PlasmaMKomp_IgG_Lambda,,text/categorical,suppressed (<5 distinct),,,80%
+SUNDK,damyda,Reg_PlasmaMKomp_IgM_Kappa,,text/categorical,suppressed (<5 distinct),,,95%
+SUNDK,damyda,Reg_PlasmaMKomp_IgM_Lambda,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,Reg_PlasmaMKomp_IgD_Kappa,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,Reg_PlasmaMKomp_IgD_Lambda,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,Reg_PlasmaMKomp_IgE_kappa,,float64,suppressed (<5 distinct),suppressed,suppressed,100%
+SUNDK,damyda,Reg_PlasmaMKomp_IgE_lambda,,text/categorical,suppressed (<5 distinct),,,100%
+SUNDK,damyda,Reg_PlasmaMKomp_Kappa,,text/categorical,suppressed (<5 distinct),,,95%
+SUNDK,damyda,Reg_PlasmaMKomp_Lambda,,text/categorical,suppressed (<5 distinct),,,95%
+SUNDK,damyda,Reg_PlasmaMKomponent,,float64,500-1000,-196.07,2376.85,10%
+SUNDK,damyda,Reg_PlasmaMKomp_Antal,,float64,suppressed (<5 distinct),suppressed,suppressed,10%
+SUNDK,lyfo,PATIENTID,,int64,high-cardinality — suppressed,992354.27,1081012.49,0%
+SUNDK,lyfo,subtype,,text/categorical,10-50,,,0%
+SUNDK,lyfo,Org_rap,,text/categorical,10-50,,,0%
+SUNDK,lyfo,Kommunenr,,text/categorical,100-500,,,0%
+SUNDK,lyfo,CPR_Doedsdato,,date,>5000,1982,2026,55%
+SUNDK,lyfo,CPR_Opdat_dt,,date,suppressed (<5 distinct),suppressed,suppressed,0%
+SUNDK,lyfo,IND_Beh,,text/categorical,suppressed (<5 distinct),,,0%
+SUNDK,lyfo,IND_Relaps,,text/categorical,suppressed (<5 distinct),,,0%
+SUNDK,lyfo,IND_FU,,text/categorical,suppressed (<5 distinct),,,0%
+SUNDK,lyfo,ANTREG,,int64,10-50,-0.07,12.89,0%
+SUNDK,lyfo,ENODAL,,int64,10-50,-0.75,11.69,0%
+SUNDK,lyfo,IPI,,float64,5-10,-0.22,5.01,5%
+SUNDK,lyfo,IPS,,float64,5-10,-0.55,7.63,90%
+SUNDK,lyfo,aaIPI,,float64,suppressed (<5 distinct),suppressed,suppressed,5%
+SUNDK,lyfo,FLIPI,,float64,5-10,-0.3,5.32,85%
+SUNDK,lyfo,FLIPI2,,float64,5-10,-0.0,5.3,85%
+SUNDK,lyfo,CNSs,,text/categorical,suppressed (<5 distinct),,,0%
+SUNDK,lyfo,Reg_DiagnostiskBiopsi_dt,,date,>5000,2004,2024,0%
+SUNDK,lyfo,Reg_WHOHistologikode1,,text/categorical,10-50,,,0%
+SUNDK,lyfo,Reg_DiskordantLymfom,,text/categorical,suppressed (<5 distinct),,,5%
+SUNDK,lyfo,Reg_WHOHistologikode2,,text/categorical,10-50,,,95%
+SUNDK,lyfo,Reg_Stadium,,int64,5-10,0.85,5.29,0%
+SUNDK,lyfo,Reg_BSymptomer,,text/categorical,suppressed (<5 distinct),,,0%
+SUNDK,lyfo,Reg_Tumordiameter,,float64,100-500,-5.13,46.39,0%
+SUNDK,lyfo,Reg_BulkSygdom,,text/categorical,suppressed (<5 distinct),,,60%
+SUNDK,lyfo,Reg_PerformanceStatusWHO,,float64,5-10,-0.35,4.37,0%
+SUNDK,lyfo,Reg_AndenMalignSygdom,,text/categorical,suppressed (<5 distinct),,,0%
+SUNDK,lyfo,Reg_SKSKodeAndenMalignSygdom,,text/categorical,100-500,,,90%
+SUNDK,lyfo,Reg_IvaerkPlantBehandling,,text/categorical,suppressed (<5 distinct),,,0%
+SUNDK,lyfo,Reg_BehandlingBeslutning_dt,,date,>5000,2004,2026,0%
+SUNDK,lyfo,Reg_Sygdomslokalisation_nodal,,text/categorical,suppressed (<5 distinct),,,25%
+SUNDK,lyfo,Reg_Sygdomslokal_extranodel,,text/categorical,suppressed (<5 distinct),,,40%
+SUNDK,lyfo,Reg_Lokal_Rhinopharynx,,text/categorical,suppressed (<5 distinct),,,5%
+SUNDK,lyfo,Reg_Lokal_Waldeyers,,text/categorical,suppressed (<5 distinct),,,5%
+SUNDK,lyfo,Reg_Lokal_TonsillaPalatina,,text/categorical,suppressed (<5 distinct),,,5%
+SUNDK,lyfo,Reg_Lokal_TonsillaPalatina_side,,text/categorical,suppressed (<5 distinct),,,95%
+SUNDK,lyfo,Reg_Lokal_Hals,,text/categorical,suppressed (<5 distinct),,,5%
+SUNDK,lyfo,Reg_Lokal_Hals_side,,text/categorical,suppressed (<5 distinct),,,65%
+SUNDK,lyfo,Reg_Lokal_Supraclaviculaert,,text/categorical,suppressed (<5 distinct),,,5%
+SUNDK,lyfo,Reg_Lokal_Supraclaviculaert_side,,text/categorical,suppressed (<5 distinct),,,80%
+SUNDK,lyfo,Reg_Lokal_Infraclaviculaert,,text/categorical,suppressed (<5 distinct),,,15%
+SUNDK,lyfo,Reg_Lokal_Infraclaviculaert_side,,text/categorical,suppressed (<5 distinct),,,90%
+SUNDK,lyfo,Reg_Lokal_Axiller,,text/categorical,suppressed (<5 distinct),,,5%
+SUNDK,lyfo,Reg_Lokal_Axiller_side,,text/categorical,suppressed (<5 distinct),,,75%
+SUNDK,lyfo,Reg_Lokal_Mediastinum,,text/categorical,suppressed (<5 distinct),,,5%
+SUNDK,lyfo,Reg_Lokal_Lungehili,,text/categorical,suppressed (<5 distinct),,,5%
+SUNDK,lyfo,Reg_Lokal_Lungehili_side,,text/categorical,suppressed (<5 distinct),,,90%
+SUNDK,lyfo,Reg_Lokal_Retroperitoneum,,text/categorical,suppressed (<5 distinct),,,5%
+SUNDK,lyfo,Reg_Lokal_Tarmkroes,,text/categorical,suppressed (<5 distinct),,,5%
+SUNDK,lyfo,Reg_Lokal_Pelvis,,text/categorical,suppressed (<5 distinct),,,5%
+SUNDK,lyfo,Reg_Lokal_Pelvis_side,,text/categorical,suppressed (<5 distinct),,,80%
+SUNDK,lyfo,Reg_Lokal_Ingvinale,,text/categorical,suppressed (<5 distinct),,,5%
+SUNDK,lyfo,Reg_Lokal_Ingvinale_side,,text/categorical,suppressed (<5 distinct),,,75%
+SUNDK,lyfo,Reg_Lokal_Milt,,text/categorical,suppressed (<5 distinct),,,5%
+SUNDK,lyfo,Reg_Lokal_Knoglemarv,,text/categorical,suppressed (<5 distinct),,,5%
+SUNDK,lyfo,Reg_Lokal_Orbita,,text/categorical,suppressed (<5 distinct),,,5%
+SUNDK,lyfo,Reg_Lokal_Oje,,text/categorical,suppressed (<5 distinct),,,5%
+SUNDK,lyfo,Reg_Lokal_Taarekirtel,,text/categorical,suppressed (<5 distinct),,,5%
+SUNDK,lyfo,Reg_Lokal_Bihuler,,text/categorical,suppressed (<5 distinct),,,5%
+SUNDK,lyfo,Reg_Lokal_CavumNasi,,text/categorical,suppressed (<5 distinct),,,5%
+SUNDK,lyfo,Reg_Lokal_Mundhule,,text/categorical,suppressed (<5 distinct),,,5%
+SUNDK,lyfo,Reg_Lokal_Spytkirtler,,text/categorical,suppressed (<5 distinct),,,5%
+SUNDK,lyfo,Reg_Lokal_glThyroidea,,text/categorical,suppressed (<5 distinct),,,5%
+SUNDK,lyfo,Reg_Lokal_Cor,,text/categorical,suppressed (<5 distinct),,,5%
+SUNDK,lyfo,Reg_Lokal_Mamma,,text/categorical,suppressed (<5 distinct),,,5%
+SUNDK,lyfo,Reg_Lokal_Lunge,,text/categorical,suppressed (<5 distinct),,,5%
+SUNDK,lyfo,Reg_Lokal_Ventrikel,,text/categorical,suppressed (<5 distinct),,,5%
+SUNDK,lyfo,Reg_Lokal_Tyndtarm,,text/categorical,suppressed (<5 distinct),,,5%
+SUNDK,lyfo,Reg_Lokal_Tyktarm,,text/categorical,suppressed (<5 distinct),,,5%
+SUNDK,lyfo,Reg_Lokal_Pancreas,,text/categorical,suppressed (<5 distinct),,,5%
+SUNDK,lyfo,Reg_Lokal_Nyrer,,text/categorical,suppressed (<5 distinct),,,5%
+SUNDK,lyfo,Reg_Lokal_Lever,,text/categorical,suppressed (<5 distinct),,,5%
+SUNDK,lyfo,Reg_Lokal_peri_Lymfom,,text/categorical,suppressed (<5 distinct),,,5%
+SUNDK,lyfo,Reg_Lokal_Pleura_Lymfom,,text/categorical,suppressed (<5 distinct),,,5%
+SUNDK,lyfo,Reg_lokal_Ascites,,text/categorical,suppressed (<5 distinct),,,5%
+SUNDK,lyfo,Reg_Lokal_Urinblare,,text/categorical,suppressed (<5 distinct),,,5%
+SUNDK,lyfo,Reg_Lokal_Testis,,text/categorical,suppressed (<5 distinct),,,5%
+SUNDK,lyfo,Reg_Lokal_Ovarier,,text/categorical,suppressed (<5 distinct),,,5%
+SUNDK,lyfo,Reg_Lokal_Vagina,,text/categorical,suppressed (<5 distinct),,,5%
+SUNDK,lyfo,Reg_Lokal_Uterus,,text/categorical,suppressed (<5 distinct),,,5%
+SUNDK,lyfo,Reg_Lokal_Hud,,text/categorical,suppressed (<5 distinct),,,5%
+SUNDK,lyfo,Reg_Lokal_Muskulatur,,text/categorical,suppressed (<5 distinct),,,5%
+SUNDK,lyfo,Reg_Lokal_Knogler,,text/categorical,suppressed (<5 distinct),,,5%
+SUNDK,lyfo,Reg_Lokal_CNS,,text/categorical,suppressed (<5 distinct),,,5%
+SUNDK,lyfo,Reg_Lokal_Leptomeninges,,text/categorical,suppressed (<5 distinct),,,5%
+SUNDK,lyfo,Reg_Haemoglobin,,float64,100-500,0.71,13.01,0%
+SUNDK,lyfo,Reg_Thrombocytter,,float64,500-1000,-209.7,3145.7,0%
+SUNDK,lyfo,Reg_Leukocytter,,float64,500-1000,-71.49,1061.77,0%
+SUNDK,lyfo,Reg_Lymfocytter_mL,,float64,500-1000,-12.39,574.35,5%
+SUNDK,lyfo,Reg_Lymfocytter_pro,,float64,50-100,-5.12,101.82,70%
+SUNDK,lyfo,Reg_Saenkning,,float64,100-500,-10.25,140.55,85%
+SUNDK,lyfo,Reg_Albumin_gL,,float64,100-500,-4.95,105.38,15%
+SUNDK,lyfo,Reg_Albumin_mikmoll,,float64,100-500,-50.18,805.63,80%
+SUNDK,lyfo,Reg_CalciumAlbuminkorrigeret,,float64,10-50,-0.11,4.63,75%
+SUNDK,lyfo,Reg_CalciumIoniseret,,float64,10-50,0.66,4.72,20%
+SUNDK,lyfo,Reg_Creatinin_mikmoll,,float64,100-500,-103.74,1280.91,10%
+SUNDK,lyfo,Reg_Creatinin_millimoll,,float64,10-50,-1.13,1.02,95%
+SUNDK,lyfo,Reg_Bilirubin,,float64,100-500,-13.13,621.94,5%
+SUNDK,lyfo,Reg_ALAT,,float64,100-500,-141.2,1930.6,5%
+SUNDK,lyfo,Reg_BasiskFosfatase,,float64,500-1000,-124.63,4337.02,5%
+SUNDK,lyfo,Reg_BasiskPhosphataseVaerdi,,text/categorical,suppressed (<5 distinct),,,5%
+SUNDK,lyfo,Reg_Lactatdehydrogenase,,float64,1000-5000,-4819.54,53640.41,5%
+SUNDK,lyfo,Reg_LDHVaerdi,,text/categorical,suppressed (<5 distinct),,,5%
+SUNDK,lyfo,Reg_Beta2Microglobulin_mgL,,float64,100-500,-4.13,46.95,55%
+SUNDK,lyfo,Reg_Beta2Microglobulin_nmL,,float64,500-1000,-52.52,4633.84,55%
+SUNDK,lyfo,Reg_ImmunglobulinA_gL,,float64,100-500,-8.36,258.29,15%
+SUNDK,lyfo,Reg_ImmunglobulinA_Mikmoll,,float64,100-500,-6.54,274.61,90%
+SUNDK,lyfo,Reg_ImmunglobulinG_gL,,float64,100-500,-18.56,220.22,10%
+SUNDK,lyfo,Reg_ImmunglobulinG_Mikmoll,,float64,100-500,-32.17,650.22,90%
+SUNDK,lyfo,Reg_ImmunglobulinM_gL,,float64,500-1000,-7.7,108.94,10%
+SUNDK,lyfo,Reg_ImmunglobulinM_Mikmoll,,float64,100-500,-7.7,105.91,90%
+SUNDK,lyfo,Reg_MProtein,,text/categorical,5-10,,,5%
+SUNDK,lyfo,Reg_PatientProtokol,,text/categorical,suppressed (<5 distinct),,,0%
+SUNDK,lyfo,Reg_UddybProtokol,,float64,suppressed (<5 distinct),suppressed,suppressed,5%
+SUNDK,lyfo,Beh_resource_author_SHAK,,text/categorical,10-50,,,20%
+SUNDK,lyfo,Beh_AlligevelIndtastningTrods,,text/categorical,suppressed (<5 distinct),,,30%
+SUNDK,lyfo,Beh_ErDerForetagetKemo,,text/categorical,suppressed (<5 distinct),,,25%
+SUNDK,lyfo,Beh_Kemoterapiregime1,,text/categorical,50-100,,,35%
+SUNDK,lyfo,Beh_CycluslaengdeReg1,,text/categorical,5-10,,,35%
+SUNDK,lyfo,Beh_CyclusAntalReg1,,float64,10-50,-3.33,42.22,40%
+SUNDK,lyfo,Beh_Kemoterapiregime2,,text/categorical,50-100,,,85%
+SUNDK,lyfo,Beh_CycluslaengdeReg2,,text/categorical,5-10,,,85%
+SUNDK,lyfo,Beh_CyclusAntalReg2,,float64,10-50,-1.17,25.45,85%
+SUNDK,lyfo,Beh_Kemoterapiregime3,,text/categorical,50-100,,,95%
+SUNDK,lyfo,Beh_CycluslaengdeReg3,,text/categorical,5-10,,,95%
+SUNDK,lyfo,Beh_CyclusAntalReg3,,float64,10-50,-1.72,12.55,95%
+SUNDK,lyfo,Beh_KemoterapiStart_dt,,date,>5000,2005,2026,35%
+SUNDK,lyfo,Beh_KemoterapiSlut_dt,,date,>5000,2004,2026,35%
+SUNDK,lyfo,Beh_Immunoterapi,,text/categorical,10-50,,,25%
+SUNDK,lyfo,Beh_GivetSynkrontMedKemoterapi,,text/categorical,suppressed (<5 distinct),,,50%
+SUNDK,lyfo,Beh_ImmunoterapiStart_dt,,date,1000-5000,2004,2024,95%
+SUNDK,lyfo,Beh_ImmunoterapiSlut_dt,,date,1000-5000,2005,2026,95%
+SUNDK,lyfo,Beh_ImmunoterapiCyclusantal,,float64,10-50,-5.99,58.98,95%
+SUNDK,lyfo,Beh_Vedligeholdelsesbehandling,,text/categorical,suppressed (<5 distinct),,,50%
+SUNDK,lyfo,Beh_Radioimmunoterapi,,text/categorical,suppressed (<5 distinct),,,20%
+SUNDK,lyfo,Beh_RadioimmunoterapiBeh_dt,,date,10-50,2006,2017,100%
+SUNDK,lyfo,Beh_DosismCiKg,,float64,suppressed (<5 distinct),suppressed,suppressed,100%
+SUNDK,lyfo,Beh_Straaleterapi,,text/categorical,5-10,,,25%
+SUNDK,lyfo,Beh_StraaleterapiBehandlings_dt,,date,1000-5000,2005,2025,80%
+SUNDK,lyfo,Beh_DosisIGray,,float64,50-100,-4.46,95.71,80%
+SUNDK,lyfo,Beh_AntalFraktioner,,float64,10-50,-2524.13,88690.3,80%
+SUNDK,lyfo,Beh_Operationstype,,text/categorical,suppressed (<5 distinct),,,20%
+SUNDK,lyfo,Beh_SpecificerAndet_String,,text/categorical,100-500,,,100%
+SUNDK,lyfo,Beh_Operationsdato,,date,500-1000,2004,2025,95%
+SUNDK,lyfo,Beh_Hoejdosisbehandling,,text/categorical,suppressed (<5 distinct),,,25%
+SUNDK,lyfo,Beh_TypeAutologStamcellestoette,,text/categorical,5-10,,,95%
+SUNDK,lyfo,Beh_Stamcelleinfusion_dt,,date,500-1000,2004,2025,95%
+SUNDK,lyfo,Beh_AndenLymfomspecifikBeh,,text/categorical,suppressed (<5 distinct),,,25%
+SUNDK,lyfo,Beh_StereoidSomMonoterapi,,text/categorical,suppressed (<5 distinct),,,30%
+SUNDK,lyfo,Beh_Responsevaluering,,text/categorical,10-50,,,20%
+SUNDK,lyfo,Beh_Responsevaluering_dt,,date,>5000,2004,2025,30%
+SUNDK,lyfo,Beh_PerformanceStatus,,float64,5-10,-0.37,4.33,70%
+SUNDK,lyfo,Rec_RelapsProgressions_dt,,date,1000-5000,2004,2025,75%
+SUNDK,lyfo,Rec_ErDerGennemfoertNyBiopsi,,text/categorical,suppressed (<5 distinct),,,75%
+SUNDK,lyfo,Rec_WHOHistologikode,,text/categorical,10-50,,,85%
+SUNDK,lyfo,Rec_HavdePatientenCNS,,text/categorical,suppressed (<5 distinct),,,80%
+SUNDK,lyfo,Rec_ErDerForetagetKemoterapi,,text/categorical,suppressed (<5 distinct),,,75%
+SUNDK,lyfo,Rec_Kemoterapiregime1,,text/categorical,50-100,,,80%
+SUNDK,lyfo,Rec_Cycluslaengde1,,text/categorical,5-10,,,80%
+SUNDK,lyfo,Rec_Cyclusantal1,,float64,10-50,-5.42,64.7,85%
+SUNDK,lyfo,Rec_Kemoterapiregime2,,text/categorical,50-100,,,95%
+SUNDK,lyfo,Rec_Cycluslaengde2,,text/categorical,5-10,,,95%
+SUNDK,lyfo,Rec_Cyclusantal2,,float64,10-50,-1.52,19.24,95%
+SUNDK,lyfo,Rec_Kemoterapiregime3,,text/categorical,10-50,,,100%
+SUNDK,lyfo,Rec_Cycluslaengde3,,text/categorical,5-10,,,100%
+SUNDK,lyfo,Rec_Cyclusantal3,,float64,5-10,-1.64,8.77,100%
+SUNDK,lyfo,Rec_KemoterapiStart_dt,,date,1000-5000,2005,2026,80%
+SUNDK,lyfo,Rec_KemoterapiSlut_dt,,date,1000-5000,2004,2026,85%
+SUNDK,lyfo,Rec_Immunoterapi,,text/categorical,10-50,,,75%
+SUNDK,lyfo,Rec_GivetSynkrontMedKemoterapi,,text/categorical,suppressed (<5 distinct),,,85%
+SUNDK,lyfo,Rec_ImmunoterapiStart_dt,,date,500-1000,2005,2026,95%
+SUNDK,lyfo,Rec_ImmunoterapiSlut_dt,,date,500-1000,2004,2026,95%
+SUNDK,lyfo,Rec_ImmunoterapiCyclusantal,,float64,10-50,-6.15,65.72,95%
+SUNDK,lyfo,Rec_PaabegyndtVedligehold,,text/categorical,suppressed (<5 distinct),,,85%
+SUNDK,lyfo,Rec_Radioimmunoterapi,,text/categorical,suppressed (<5 distinct),,,75%
+SUNDK,lyfo,Rec_RadioimmunoterapiBeh_dt,,date,10-50,2006,2013,100%
+SUNDK,lyfo,Rec_DosisImCikg,,float64,suppressed (<5 distinct),suppressed,suppressed,100%
+SUNDK,lyfo,Rec_Straaleterapi,,text/categorical,5-10,,,75%
+SUNDK,lyfo,Rec_StraaleterapiBeh_dt,,date,500-1000,2005,2026,95%
+SUNDK,lyfo,Rec_DosisIGray,,float64,10-50,-7.64,87.52,95%
+SUNDK,lyfo,Rec_AntalFraktioner,,float64,10-50,-1.88,42.15,95%
+SUNDK,lyfo,Rec_Operationstype,,text/categorical,suppressed (<5 distinct),,,75%
+SUNDK,lyfo,Rec_SpeciferAndet_String,,text/categorical,10-50,,,100%
+SUNDK,lyfo,Rec_Operationsdato,,date,100-500,2005,2024,100%
+SUNDK,lyfo,Rec_AndenLymfomspecifik,,text/categorical,suppressed (<5 distinct),,,80%
+SUNDK,lyfo,Rec_Hoejdosisbehandling,,text/categorical,suppressed (<5 distinct),,,75%
+SUNDK,lyfo,Rec_Stamcelleinfusion_dt,,date,500-1000,2005,2024,100%
+SUNDK,lyfo,Rec_StereoidSomMonoterapi,,text/categorical,suppressed (<5 distinct),,,95%
+SUNDK,lyfo,Rec_Responsevaluering,,text/categorical,5-10,,,75%
+SUNDK,lyfo,Rec_Responsevaluering_dt,,date,1000-5000,2004,2025,85%
+SUNDK,lyfo,Rec_Behtoksicitet,,float64,suppressed (<5 distinct),suppressed,suppressed,95%
+SUNDK,lyfo,Rec_Performancestatus,,float64,5-10,-0.15,4.38,95%
+SUNDK,lyfo,FU_LeverPatienten,,text/categorical,suppressed (<5 distinct),,,75%
+SUNDK,lyfo,FU_Sygdomsstatus,,text/categorical,5-10,,,95%
+SUNDK,lyfo,FU_ErPatientensForloebAfsluttet,,text/categorical,suppressed (<5 distinct),,,95%
+SUNDK,lyfo,FU_Doedsdato,,date,1000-5000,2000,2035,80%
+SUNDK,lyfo,FU_Doedsaarsag,,text/categorical,5-10,,,80%
+SUNDK,patient,patientid,,int64,high-cardinality — suppressed,994908.53,1086809.47,0%
+SUNDK,patient,sex,,text/categorical,suppressed (<5 distinct),,,0%
+SUNDK,patient,date_birth,,date,>5000,1902,2026,0%
+SUNDK,patient,create_date,,date,10-50,2023,2026,85%
