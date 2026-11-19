@@ -37,3 +37,28 @@ The archive is approximately 188 KB compressed and 668 KB uncompressed.
 - Table names and structures may differ from production DALY-CARE data.
 
 For background, see the [DALY-CARE methods summary](../methods/daly-care-data-resource-methods.md).
+
+## Data overview
+Contains an overview of all the tables we have from the three data sources SP, SDS and RKKP/SundK.
+ 
+To anonymize:
+1. K-ANONYMITY (k=5):
+- Any column whose number of distinct values is < 5 → reported as
+"suppressed (<5 distinct)" instead of a real count.
+- High-cardinality / near-unique columns (e.g. patientid, CPR-like
+columns) are never reported with a real distinct-count; flagged as
+"high-cardinality — suppressed".
+2. NOISE (simple bounded random perturbation, NOT formal DP):
+- Numeric min/max: perturbed by a random offset of up to ±10% of the
+observed range (min pushed down, max pushed up -- so the reported
+range is always >= true range, never narrower).
+- Date min/max: reported as YEAR only, noised by ±1 year (again only
+widening, never narrowing, the true range).
+3. COUNTS ARE ROUNDED / BUCKETED:
+- n_distinct_values (when >=5) is bucketed: "5-10","10-50","50-100",
+"100-500","500-1000","1000-5000",">5000"
+- missing % rounded to nearest 5%.
+4. No actual example values, no row-level data, no free-text content is
+ever included in the output.
+ 
+
