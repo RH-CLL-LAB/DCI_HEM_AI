@@ -34,8 +34,8 @@
   let page=0, table, shards=[], rows=[], busy=false;
   function render() {
     body.replaceChildren();
-    const query=filter.value.trim().toLowerCase();
-    const matching=rows.filter(row=>scoped(row.source,row.column_name)&&[row.source,row.column_name,row.storage_type].some(v=>v.toLowerCase().includes(query)));
+    const matches=window.createAtlasFieldMatcher(filter.value);
+    const matching=rows.filter(row=>scoped(row.source,row.column_name)&&matches([row.source,row.column_name,row.storage_type]));
     for(const row of matching) {
       const tr=document.createElement('tr');
       for(const value of [row.source,row.column_name,row.storage_type,row.available,row.missing]) {

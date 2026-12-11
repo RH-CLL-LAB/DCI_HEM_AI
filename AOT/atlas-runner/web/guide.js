@@ -42,15 +42,27 @@
       const pair=pairs.find(r=>r.id===route.p.get('pair'));
       if(pair) {
         const measurement=measured.find(r=>r.pair_id===pair.id);
-        const reason=measurement?.status||'not_collected';
+        const reason=measurement?.status||(pair.route_status==='reviewed_same_database'?'not_collected':pair.route_status);
         title.textContent=pair.label;
-        const measuredFacts=reason==='published'?facts([['Cardinality across matching people',measurement.cardinality],['Distinct people on the left',measurement.left_people],['Distinct people on the right',measurement.right_people],['People in both sources',measurement.matched_people]]):'';
-        const explanation={
-          published:'These aggregate counts describe the selected run and reviewed source pair. Check the index date and event interval separately.',
-          requires_bridge:'The resources reside in separate databases. A reviewed bridge is required before measuring a person-level match.',
-          not_collected:'This run has no released pair measurement. Match coverage and join cardinality remain unknown. Run the reviewed pair check inside the approved environment before estimating a linked cohort.'
-        }[reason]||'A pair measurement could not be released. Review the stated limitation and the source-specific checks inside the approved environment.';
-        target.innerHTML=facts([['Left resource',pair.left],['Right resource',pair.right],['Relationship evidence',pair.basis],['Scope',pair.scope],['Documented linkage',pair.route_status],['Measurement status',reason]])+'<p>'+esc(explanation)+'</p>'+measuredFacts+'<nav class="topic-links">'+link(address('resources',{resource:pair.left,from:here}),'Open left resource')+link(address('resources',{resource:pair.right,from:here}),'Open right resource')+'</nav>';
+        const label=id=>resources.find(resource=>resource.id===id)?.label||id;
+        const left=label(pair.left),right=label(pair.right);
+        const keyStatus={
+          reviewed_same_database:'Shared person key documented.',
+          requires_bridge:'These resources require a validated link between databases.',
+          needs_review:'The person key still needs review.'
+        }[pair.route_status]||'Check the documented basis for this relationship.';
+        const result={
+          published:'This run measured distinct people and repeated records for the two sources.',
+          not_collected:'This run did not measure how many people matched or how often records repeated.',
+          requires_bridge:'Match coverage is unknown until the bridge is validated and the pair is measured.',
+          withheld_privacy:'The measurement was withheld to protect small groups.',
+          empty_source:'At least one source had no eligible people.'
+        }[reason]||'This run has no releasable pair measurement. Review the collection status before estimating a linked cohort.';
+        const measuredFacts=reason==='published'?facts([['Cardinality across matching people',measurement.cardinality],['Distinct people in '+left,measurement.left_people],['Distinct people in '+right,measurement.right_people],['People in both sources',measurement.matched_people]]):'';
+        target.innerHTML='<p><strong>'+esc(keyStatus)+'</strong> '+esc(result)+'</p>'+measuredFacts+
+          facts([['Relationship evidence',pair.basis],['Scope',pair.scope]])+
+          '<nav class="topic-links" aria-label="Resources in this pair">'+link(address('resources',{resource:pair.left,from:here}),left)+link(address('resources',{resource:pair.right,from:here}),right)+'</nav>'+
+          '<details><summary>Technical status</summary>'+facts([['Documented linkage',pair.route_status],['Measurement status',reason]])+'</details>';
         return;
       }
       if(selected) {
@@ -84,7 +96,8 @@
         return;
       }
       const q=route.p.get('filter')||route.field||route.source||'';
-      const matches=index.filter(r=>[r.table_name,r.source_column,r.label,r.phase,r.topic].some(v=>String(v||'').toLocaleLowerCase().includes(q.toLocaleLowerCase())));
+      const matchesQuery=window.createAtlasFieldMatcher(q);
+      const matches=index.filter(r=>matchesQuery([r.table_name,r.source_column,r.label,r.phase,r.topic]));
       target.innerHTML=searchForm('Find a registry field, label or form phase',q,matches.length+' of '+index.length+' reviewed fields')+
         '<ul class="guide-directory">'+matches.map(r=>'<li>'+link(address('definitions',{source:r.table_name,field:r.source_column,from:here}),r.label)+' · <code>'+esc(r.table_name)+'.'+esc(r.source_column)+'</code></li>').join('')+'</ul><nav class="topic-links">'+link('downloads/registry-definition-review.csv','Download field reviews')+link('downloads/registry-definition-sources.csv','Download citations')+'</nav>';
       bindFilter('definitions');return;

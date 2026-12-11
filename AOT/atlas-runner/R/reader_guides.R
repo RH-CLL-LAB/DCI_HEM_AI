@@ -1,3 +1,16 @@
+# Keep released registry results on the first themed page, including across lazy shard boundaries.
+atlas_order_registry_outcomes <- function(rows) {
+  if (is.data.frame(rows)) {
+    sources <- rows$table_name
+    states <- rows$summary_status
+  } else {
+    sources <- vapply(rows, function(r) r$table_name, character(1))
+    states <- vapply(rows, function(r) r$summary_status, character(1))
+  }
+  rank <- order(match(sources, unique(sources)), states != 'published', method='radix')
+  if (is.data.frame(rows)) rows[rank, , drop=FALSE] else rows[rank]
+}
+
 # Reader information comes from project references and screened year/quality rows.
 atlas_reader_year_limits <- function(canonical) {
   key <- function(source, field) paste(source, field, sep = "\n")
@@ -83,6 +96,15 @@ atlas_write_reader_guides <- function(stage, project_root, build_id, write, run_
   if(length(tables) && (!is.list(tables) || !is.null(names(tables)) ||
      !all(vapply(tables,function(v) text_value(v) && grepl('^[A-Za-z0-9_-]+$',v),logical(1)))))
     stop('Invalid reader display table reference', call.=FALSE)
-  list(sources=project(display$sources,c('table','label')), field_tables=as.list(tables))
+  titles <- lapply(guides[intersect(c('clinician','researcher'),names(guides))], function(g) g$title)
+  routes <- project(display$guide_routes,c('topic','audience','pair','pair_label'))
+  pair_ids <- vapply(pairs,function(p) p$id,character(1))
+  for(r in routes) {
+    if(!grepl('^[a-z0-9-]+$',r$topic) || !r$audience %in% names(titles) ||
+       nzchar(r$pair)!=nzchar(r$pair_label) || (nzchar(r$pair) && !r$pair %in% pair_ids))
+      stop('Invalid walkthrough route reference',call.=FALSE)
+  }
+  list(sources=project(display$sources,c('table','label')), field_tables=as.list(tables),
+       guide_titles=titles, guide_routes=routes)
 }
 

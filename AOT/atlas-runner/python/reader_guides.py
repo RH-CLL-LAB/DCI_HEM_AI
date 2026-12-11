@@ -7,6 +7,12 @@ from pathlib import Path
 from output_evidence import confined_path
 
 
+def order_registry_outcomes(rows):
+    """Keep released registry results on the first themed page across lazy shard boundaries."""
+    source_order = {s: i for i, s in enumerate(dict.fromkeys(r['table_name'] for r in rows))}
+    return sorted(rows, key=lambda r: (source_order[r['table_name']], r['summary_status'] != 'published'))
+
+
 def year_limitations(canonical):
     years = {(row.get('table_name'), row.get('date_column')) for row in canonical.get('atlas_temporal_coverage_years', [])}
     complete = {(r.get('table_name'), r.get('column_name')) for r in canonical.get('atlas_coverage_status', [])
@@ -90,5 +96,13 @@ def write_reader_guides(stage, root, build_id, write, compact, run_dir, run_id, 
     tables = display.get('field_tables', [])
     if not isinstance(tables, list) or not all(isinstance(t, str) and re.fullmatch(r'[A-Za-z0-9_-]+', t) for t in tables):
         raise ValueError('Invalid reader display table reference')
-    return dict(sources=columns(display.get('sources', []), ['table','label']), field_tables=tables)
+    titles = {audience: guides[audience]['title'] for audience in ('clinician','researcher') if audience in guides}
+    routes = columns(display.get('guide_routes', []), ['topic','audience','pair','pair_label'])
+    pair_ids = {pair['id'] for pair in pairs}
+    for r in routes:
+        if (not re.fullmatch(r'[a-z0-9-]+', r['topic']) or r['audience'] not in titles
+                or bool(r['pair']) != bool(r['pair_label']) or (r['pair'] and r['pair'] not in pair_ids)):
+            raise ValueError('Invalid walkthrough route reference')
+    return dict(sources=columns(display.get('sources', []), ['table','label']), field_tables=tables,
+                guide_titles=titles, guide_routes=routes)
 
