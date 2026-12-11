@@ -1,11 +1,11 @@
 # The local resource catalog is documentation. Only reviewed pair bindings
 # can authorize database work; stored aggregate evidence is screened again.
-relationship_read_config <- function(root) {
-  path <- file.path(root,'config','resource-relationships.json')
+relationship_read_config <- function(root,config_directory=file.path(root,'config')) {
+  path <- file.path(config_directory,'resource-relationships.json')
   if (!file.exists(path)) return(NULL)
-  bindings_path <- file.path(root,'config','relationship-bindings.json')
+  bindings_path <- file.path(config_directory,'relationship-bindings.json')
   map <- jsonlite::read_json(path,simplifyVector=FALSE)
-  bindings <- jsonlite::read_json(bindings_path,simplifyVector=FALSE)
+  bindings <- if(file.exists(bindings_path))jsonlite::read_json(bindings_path,simplifyVector=FALSE) else list(version=1L,pairs=list())
   ids <- vapply(map$resources,'[[','','id')
   pairs <- vapply(map$pairs,'[[','','id')
   bound <- vapply(bindings$pairs,'[[','','id')
@@ -28,7 +28,8 @@ relationship_read_config <- function(root) {
     }
   }
   hash <- function(f) digest::digest(readBin(f,'raw',n=file.info(f)$size),algo='sha256',serialize=FALSE)
-  list(map=map,bindings=setNames(bindings$pairs,bound),hash=paste(hash(path),hash(bindings_path),sep='.'))
+  binding_hash <- if(file.exists(bindings_path)) hash(bindings_path) else 'absent'
+  list(map=map,bindings=setNames(bindings$pairs,bound),hash=paste(hash(path),binding_hash,sep='.'))
 }
 
 relationship_terminal_status <- function() {
@@ -47,7 +48,8 @@ relationship_receipt_path <- function(run_dir) {
   receipt
 }
 
-relationship_measure <- function(pair,binding,resolution,adapter,deadline,build_sql,group_counts) {
+relationship_measure <- function(pair,binding,resolution,adapter,deadline,build_sql,group_counts,
+                                 lookup_key=registry_summary_person_key_config,execute_query=atlas_clinical_probe_query) {
   stop_with <- function(status) list(status=status,cells=NULL)
   if (pair$route_status=='requires_bridge') return(stop_with('requires_bridge'))
   if (pair$route_status!='reviewed_same_database' || !isTRUE(binding$reviewed)) return(stop_with('needs_review'))
@@ -67,13 +69,13 @@ relationship_measure <- function(pair,binding,resolution,adapter,deadline,build_
     if (nrow(row)!=1 || !identical(row$resolution_status[[1]],'resolved')) return(stop_with('source_unavailable'))
     if (!identical(row$db_name[[1]],side$database) || !identical(row$schema[[1]],side$schema) ||
         !identical(row$table[[1]],side$table)) return(stop_with('binding_mismatch'))
-    key <- registry_summary_person_key_config(side$source)
+    key <- lookup_key(side$source)
     if (!isTRUE(key$reviewed) || !identical(key$key,side$key)) return(stop_with('needs_review'))
   }
   probe <- function(sql) {
     remaining <- floor((deadline-proc.time()[['elapsed']])*1000)/1000
     if (remaining<=0) return(list(status='budget_skipped',groups=NULL))
-    atlas_clinical_probe_query(conn,sql,remaining)
+    execute_query(conn,sql,remaining)
   }
   failed <- function(query) stop_with(if (query$status %in% c('resource_limit','budget_skipped')) 'budget_skipped' else 'query_failed')
   quote <- function(value) as.character(DBI::dbQuoteString(conn,value))
@@ -88,14 +90,16 @@ relationship_measure <- function(pair,binding,resolution,adapter,deadline,build_
   failed(query)
 }
 
-atlas_collect_relationships <- function(project_root,run_dir,run_id,resolution,adapter,k) {
+atlas_collect_relationships <- function(project_root,run_dir,run_id,resolution,adapter,k,
+                                        config_directory=file.path(project_root,'config'),
+                                        lookup_key=registry_summary_person_key_config,query=atlas_clinical_probe_query) {
   source(file.path(project_root,'R','relationship_evidence.R'),local=environment())
-  cfg <- relationship_read_config(project_root)
+  cfg <- relationship_read_config(project_root,config_directory)
   if (is.null(cfg) || !length(cfg$map$pairs)) return(invisible(NULL))
   deadline <- proc.time()[['elapsed']] + 60
   rows <- lapply(cfg$map$pairs,function(pair) {
     result <- tryCatch(relationship_measure(pair,cfg$bindings[[pair$id]],resolution,adapter,deadline,
-                                            relationship_sql,relationship_groups),
+                                            relationship_sql,relationship_groups,lookup_key,query),
                        error=function(e) list(status='query_failed',cells=NULL))
     row <- data.frame(run_id=run_id,pair_id=pair$id,policy_hash=cfg$hash,
                       minimum_cell_count=k,status=result$status,stringsAsFactors=FALSE)
@@ -108,9 +112,9 @@ atlas_collect_relationships <- function(project_root,run_dir,run_id,resolution,a
   invisible(path)
 }
 
-atlas_relationship_public <- function(project_root,run_dir,run_id,k) {
+atlas_relationship_public <- function(project_root,run_dir,run_id,k,config_directory=file.path(project_root,'config')) {
   source(file.path(project_root,'R','relationship_evidence.R'),local=environment())
-  cfg <- relationship_read_config(project_root)
+  cfg <- relationship_read_config(project_root,config_directory)
   if (is.null(cfg)) return(list())
   path <- relationship_receipt_path(run_dir)
   fields <- relationship_cells()

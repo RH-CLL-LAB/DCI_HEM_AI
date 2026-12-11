@@ -9,16 +9,20 @@ atlas_reader_year_limits <- function(canonical) {
   unname(lapply(limitations, function(r) list(source=r$table_name, field=r$date_column, records=r$n_rows)))
 }
 
-atlas_write_reader_guides <- function(stage, project_root, build_id, write, run_dir, run_id, minimum) {
+atlas_emit_reader_reference <- function(name,key,data,build_id,write) {
+  write(paste0(name,'.js'), paste0('window.',key,' = ', atlas_bundle_json(list(build_id=build_id,data=data)),';\n'))
+}
+
+atlas_write_reader_guides <- function(stage, project_root, build_id, write, run_dir, run_id, minimum,
+                                     config_directory=file.path(project_root,'config'), emit_reference=NULL) {
   config <- function(name) {
-    path <- atlas_confined_path(project_root, paste0('config/',name,'.json'))
+    if(!dir.exists(config_directory))return(list())
+    path <- atlas_confined_path(config_directory, paste0(name,'.json'))
     if(!file.exists(path)) return(list())
     if(file.info(path)$size > 2097152) stop('Reader reference exceeds the configuration budget',call.=FALSE)
     jsonlite::fromJSON(path,simplifyVector=FALSE)
   }
-  emit <- function(name, key, data) {
-    write(paste0(name,'.js'), paste0('window.',key,' = ', atlas_bundle_json(list(build_id=build_id,data=data)),';\n'))
-  }
+  emit <- if(is.null(emit_reference)) function(name,key,data) atlas_emit_reader_reference(name,key,data,build_id,write) else emit_reference
   flatten <- function(columns, rows, name) {
     csv_rows <- lapply(rows, function(r) lapply(r, function(v) if(is.list(v)) paste(unlist(v),collapse=' | ') else v))
     atlas_public_csv(file.path(stage,'downloads',name), columns, csv_rows)
@@ -53,7 +57,7 @@ atlas_write_reader_guides <- function(stage, project_root, build_id, write, run_
   measured <- list()
   if(length(pairs)) {
     source(file.path(project_root,'R/relationship_adapter.R'), local=TRUE, encoding='UTF-8')
-    measured <- atlas_relationship_public(project_root,run_dir,run_id,minimum)
+    measured <- atlas_relationship_public(project_root,run_dir,run_id,minimum,config_directory)
   }
   emit('reader-resources','ATLAS_RESOURCES',list(resources=resources,pairs=pairs,measured=measured,unassigned_sources=unassigned))
   flatten(resource_keys, resources, 'resource-guide.csv')

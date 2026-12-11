@@ -67,6 +67,15 @@ registry_summary_db_dialect <- function(conn) {
   "unsupported"
 }
 
+atlas_bounded_snapshot_query <- function(connection,sql,seconds=15) {
+  DBI::dbExecute(connection,"SAVEPOINT atlas_bounded_probe")
+  result <- tryCatch(registry_bounded_query(connection,sql,"postgres",seconds),
+                     error=function(e) list(status="query_failed",groups=NULL))
+  if (!identical(result$status,"ok")) DBI::dbExecute(connection,"ROLLBACK TO SAVEPOINT atlas_bounded_probe")
+  DBI::dbExecute(connection,"RELEASE SAVEPOINT atlas_bounded_probe")
+  result
+}
+
 registry_bounded_query <- function(conn, sql, dialect, seconds=600) {
   if (!is.finite(seconds) || seconds <= 0 || seconds > 1200) seconds <- 600
   if (dialect == "postgres") {

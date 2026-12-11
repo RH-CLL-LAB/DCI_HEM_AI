@@ -9,9 +9,12 @@
     directory:()=>directory, catalogue:()=>null,
     validationContext:()=>minimum, sameContext:(left,right)=>left===right,
     uniqueLocators:()=>false, optionalColumn:()=>false,
-    validateRow(request,row) {
+    validateRow(request,row,index) {
       if(request.t.id!=='fields' || !row.source || !row.column_name || !row.storage_type)
         throw new Error('Field identity is incomplete');
+      const identity=request.s.fields?.[index];
+      if(!identity || identity[0]!==row.source || identity[1]!==row.column_name)
+        throw new Error('Field identity differs from its declared page');
       if(row.status==='withheld_or_unavailable' && row.available===null && row.missing===null)return;
       if(row.status==='released' && allowedCount(row.available) && allowedCount(row.missing) &&
          row.available+row.missing>=minimum)return;
@@ -21,11 +24,18 @@
   window.ATLAS_OUTPUTS=reader;
   const get=id=>document.getElementById(id);
   const status=get('status'), body=get('fields'), filter=get('field-filter');
-  let page=0, table, rows=[], busy=false;
+  const query=new URLSearchParams(window.location.search);
+  const requestedSource=query.get('source'),requestedField=query.get('field');
+  const scoped=(source,field)=>(!requestedSource||requestedSource===source)&&(!requestedField||requestedField===field);
+  const back=query.get('from');
+  if(back && /^guides\.html#quickstart\/quickstart-[^\s\\]*$/.test(back)) {
+    get('back').href=back;get('back').hidden=false;
+  }
+  let page=0, table, shards=[], rows=[], busy=false;
   function render() {
     body.replaceChildren();
     const query=filter.value.trim().toLowerCase();
-    const matching=rows.filter(row=>[row.source,row.column_name,row.storage_type].some(v=>v.toLowerCase().includes(query)));
+    const matching=rows.filter(row=>scoped(row.source,row.column_name)&&[row.source,row.column_name,row.storage_type].some(v=>v.toLowerCase().includes(query)));
     for(const row of matching) {
       const tr=document.createElement('tr');
       for(const value of [row.source,row.column_name,row.storage_type,row.available,row.missing]) {
@@ -35,9 +45,9 @@
       }
       body.appendChild(tr);
     }
-    status.textContent='Page '+(page+1)+' of '+table.shards.length+' · '+matching.length+' matching fields';
+    status.textContent='Page '+(page+1)+' of '+shards.length+' · '+matching.length+' matching fields';
     get('previous').disabled=page===0;
-    get('next').disabled=page+1===table.shards.length;
+    get('next').disabled=page+1===shards.length;
   }
   async function show(index) {
     if(busy)return;
@@ -47,8 +57,9 @@
     status.textContent='Loading field metadata…';
     try {
       table=await reader.ensureDescriptor('fields');
-      const shard=table.shards[index];
-      if(!shard)throw new Error('Requested page is unavailable');
+      shards=table.shards.filter(s=>!requestedSource&&!requestedField||s.fields.some(([source,field])=>scoped(source,field)));
+      const shard=shards[index];
+      if(!shard)throw new Error('No matching field page');
       rows=await reader.loadShard(table.id,shard.id);
       page=index;render();
       get('load').hidden=true;
@@ -63,4 +74,5 @@
   get('previous').addEventListener('click',()=>show(page-1));
   get('next').addEventListener('click',()=>show(page+1));
   filter.addEventListener('input',render);
+  if(requestedSource||requestedField)show(0);
 })(window,document);

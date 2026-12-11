@@ -17,6 +17,60 @@ build.R and call build_atlas with the same two directories. Open site/index.html
 from disk or unpack site.zip. fields.csv contains field types and counts that
 pass the configured minimum for both available and missing records.
 
+Resource maps, definitions and guides
+
+Set guide_directory in atlas.json to a relative folder inside the external
+configuration directory. Leave it out to build only the field directory.
+The optional UTF-8 JSON files in that folder follow these contracts.
+
+resource-relationships.json contains version 1 and arrays named resources
+and pairs. Each resource has id, label, domain, sources (an array of source
+names), row_grain, role, derivation, time_anchor and evidence. Each pair has
+id, left and right resource ids, label, basis, scope and route_status
+(reviewed_same_database, requires_bridge or needs_review). Optional
+unassigned_sources entries have source, role and reason.
+
+relationship-bindings.json contains version 1 and a pairs array. A reviewed
+entry has the pair id, reviewed set to true, and left and right objects
+with source, database, schema, table, key and type. Store local connection
+and approved link settings outside the website. Pairs without a reviewed
+binding stay pending. Cross-database pairs require a validated bridge.
+For live measurements place registry-person-keys.csv in the reference folder
+with table_name, person_key and reviewed columns. Supply one reviewed row per
+source. File-only and historical maps can show an unmeasured reviewed pair.
+
+registry-field-review.json has fields and sources arrays. Field entries have
+table_name, source_column, label, topic, phase, definition_status, definition,
+source_id, locator, form_unit, form_codes, stored_evidence_status and
+review_action. Each source supplies id, title, url and revision. Keep a form
+definition distinct from evidence for how values were stored.
+
+study-guides.json contains clinician and researcher entries with title, intro
+and steps. Each step has heading, body, action and either source with field,
+pair, or view with source. operator contains rstudio, terminal and preflight,
+each with title, a list of steps and a command string. Reference text in these
+files appears on the website. Supply only material approved for readers.
+
+Open the guide links in index.html to inspect row grain, relationship evidence
+and definition provenance, or follow a configured workflow to an exact field.
+
+Screened registry outcomes
+
+The optional registry object in atlas.json supplies relative paths to scope,
+reference, policy, mappings and person_keys. All paths resolve within the
+external configuration directory. Scope sets an expected field count, allowed
+sources and topics. The reference enumerates approved source and field
+identities and recorded codes. The policy defines the matching per-field
+categories and reviewed mappings. The mappings file records exact recognition
+rules and their provenance. The person_keys CSV uses table_name, person_key
+and reviewed. Registry fields must also be present in the approved fields map.
+
+For numeric releases, numeric_policy names the file of fixed bands and units
+names the verified binding between stored units and the exact band policy.
+The website's registry.csv download reports the collection, interpretation
+and release state for each configured field. A withheld distribution has no
+released counts. Unverified stored units leave numeric results pending.
+
 Restore a specialised local deployment
 
 With Python 3.9 or later, run the following using a trusted matching profile.

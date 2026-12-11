@@ -3,10 +3,15 @@
 # runner and select all deployment resources together for a run or rebuild.
 atlas_with_local_project <- function(project, action, profile=Sys.getenv("ATLAS_CONFIG_DIR")) {
   project <- normalizePath(project, winslash="/", mustWork=TRUE)
-  if (!nzchar(profile)) return(action(project))
   configuration_error <- function(message) {
     stop(structure(list(message=paste("Local configuration:", message), call=NULL),
                    class=c("atlas_configuration_error", "error", "condition")))
+  }
+  if (!nzchar(profile)) {
+    if (!dir.exists(file.path(project,"config"))) {
+      configuration_error("missing config/ in the project; supply ATLAS_CONFIG_DIR or restore the matching local profile")
+    }
+    return(action(project))
   }
   if (!dir.exists(profile)) configuration_error("ATLAS_CONFIG_DIR does not exist")
   profile <- normalizePath(profile, winslash="/", mustWork=TRUE)

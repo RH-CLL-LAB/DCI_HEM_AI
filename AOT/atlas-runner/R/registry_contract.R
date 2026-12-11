@@ -26,8 +26,127 @@ registry_v2_completed_status <- function(parts) {
 registry_v2_json <- function(x) as.character(jsonlite::toJSON(x,auto_unbox=TRUE,null='null',digits=NA))
 
 registry_v2_read <- function(path,limit=1048576) {
-  if(!length(path)||!nzchar(path)||!file.exists(path)||file.info(path)$size>limit) return(NULL)
+  if(!is.character(path)||length(path)!=1L||is.na(path)||!nzchar(path)||!file.exists(path)||
+     dir.exists(path)||file.info(path)$size>limit) return(NULL)
   tryCatch(jsonlite::fromJSON(path,simplifyVector=FALSE),error=function(e) NULL)
+}
+
+registry_read_scope <- function(path) {
+  s <- registry_v2_read(path,262144)
+  keys <- c('version','expected_field_count','sources','topics')
+  if(!is.list(s)||length(names(s))!=length(keys)||!setequal(names(s),keys)||!identical(s$version,1L))return(NULL)
+  size <- s$expected_field_count
+  if(!is.numeric(size)||length(size)!=1L||!is.finite(size)||size!=floor(size)||size<1||size>10000)return(NULL)
+  for(key in c('sources','topics')) {
+    items <- s[[key]]
+    if(!is.list(items)||!is.null(names(items))||!length(items)||length(items)>size||
+       !all(vapply(items,function(x)is.character(x)&&length(x)==1L&&!is.na(x)&&nzchar(x)&&nchar(x)<=160,logical(1)))||
+       anyDuplicated(unlist(items,use.names=FALSE)))return(NULL)
+    s[[key]] <- unlist(items,use.names=FALSE)
+  }
+  s
+}
+
+registry_read_reviewed_mappings <- function(path,scope) {
+  if(is.null(scope))return(NULL)
+  value <- registry_v2_read(path,262144)
+  keys <- c('table_name','source_column','raw_token','canonical_token','display_label','normalisation','evidence_tier','evidence_file','evidence_row','evidence_key','evidence_checksum','review_status','caveat')
+  if(!is.list(value)||length(names(value))!=2L||!setequal(names(value),c('version','records'))||!identical(value$version,'registry-source-mappings-v1')||!is.list(value$records)||length(value$records)>1000) return(NULL)
+  seen <- character();canonical <- list()
+  for(row in value$records) {
+    if(!is.list(row)||length(names(row))!=length(keys)||!setequal(names(row),keys)) return(NULL)
+    if(!all(vapply(setdiff(keys,'evidence_row'),function(k) is.character(row[[k]])&&length(row[[k]])==1L&&!is.na(row[[k]])&&nzchar(row[[k]])&&nchar(row[[k]])<=1024,logical(1)))) return(NULL)
+    if(!row$table_name %in% scope$sources||!row$normalisation %in% c('upper_trim_space','exact')||row$evidence_tier!='local_reviewed_mapping'||!row$review_status %in% c('validated_full_atlas_value_evidence','validated_value_mapping','auxiliary_cross_registry')||!grepl('^[A-F0-9]{64}$',row$evidence_checksum)||!is.numeric(row$evidence_row)||length(row$evidence_row)!=1||!is.finite(row$evidence_row)||row$evidence_row<1||row$evidence_row!=floor(row$evidence_row)) return(NULL)
+    identity <- as.character(jsonlite::toJSON(row[c('table_name','source_column','raw_token')],auto_unbox=TRUE))
+    if(identity %in% seen) return(NULL)
+    seen <- c(seen,identity)
+    normal <- as.character(jsonlite::toJSON(list(row$table_name,row$source_column,if(row$normalisation=='exact') row$raw_token else toupper(trimws(row$raw_token,whitespace='[ ]'))),auto_unbox=TRUE))
+    if(!is.null(canonical[[normal]])&&!identical(canonical[[normal]],row$canonical_token)) return(NULL)
+    canonical[[normal]] <- row$canonical_token
+  }
+  value$records
+}
+
+registry_read_v2_policy <- function(path,scope,legacy,mappings) {
+  p <- registry_v2_read(path)
+  if(is.null(scope)||is.null(mappings)||length(legacy)!=scope$expected_field_count||!is.list(p)||
+     length(names(p))!=2||!setequal(names(p),c('version','fields'))||!identical(p$version,'registry-summary-v2')||
+     !is.list(p$fields)||length(p$fields)!=scope$expected_field_count)return(NULL)
+  seen<-character()
+  for(s in p$fields) {
+    if(!is.list(s)||length(names(s))!=9L||!setequal(names(s),c(atlas_registry_privacy_metadata,'mapping_status','codes','mappings')))return(NULL)
+    id<-atlas_registry_privacy_identity(s);old<-legacy[[id]]
+    if(is.null(old)||id %in% seen||!identical(s[atlas_registry_privacy_metadata],old[atlas_registry_privacy_metadata]))return(NULL)
+    expected<-Filter(function(m)identical(m$table_name,s$table_name)&&identical(m$source_column,s$source_column),mappings)
+    if(!identical(s$mappings,expected)||!identical(s$mapping_status,if(length(expected))'local_reviewed_recognition' else 'recorded_codes_meaning_unverified'))return(NULL)
+    allowed<-unique(c(unlist(old$categories),vapply(expected,function(m)m$canonical_token,character(1))))
+    if(!is.list(s$codes)||length(s$codes)!=length(allowed))return(NULL)
+    for(i in seq_along(allowed)) {
+      c<-s$codes[[i]];labels<-Filter(function(m)m$canonical_token==allowed[i],expected)
+      label<-if(length(labels))tail(labels,1)[[1]]$display_label else paste0('Recorded code ',allowed[i],'; meaning unverified')
+      if(!is.list(c)||length(names(c))!=2||!setequal(names(c),c('code','label'))||!identical(c$code,allowed[i])||!identical(c$label,label))return(NULL)
+    }
+    seen<-c(seen,id)
+  }
+  p$checksum <- digest::digest(readBin(path,'raw',n=file.info(path)$size),algo='sha256',serialize=FALSE);p
+}
+
+registry_read_numeric_policy <- function(path, fields) {
+  p <- registry_v2_read(path,262144)
+  if(!is.list(p)||!identical(sort(names(p)),sort(c('version','policies')))||!identical(p$version,'registry-numeric-policy-v1')||!is.list(p$policies)||length(p$policies)>length(fields)) return(list())
+  out <- list();seen <- character()
+  for(s in p$policies) {
+    keys <- c('numeric_policy_id','table_name','source_column','unit_code','edges','levels','minimum_people','constant_policy')
+    if(!is.list(s)||length(names(s))!=length(keys)||!setequal(names(s),keys)||!all(vapply(keys[1:4],function(k) is.character(s[[k]])&&length(s[[k]])==1&&nzchar(s[[k]])&&nchar(s[[k]])<=160,logical(1)))) return(list())
+    field <- Filter(function(f) identical(f$table_name,s$table_name)&&identical(f$source_column,s$source_column)&&f$kind=='numeric',fields)
+    if(length(field)!=1||s$numeric_policy_id %in% seen||!identical(s$constant_policy,'withhold')||!is.numeric(s$minimum_people)||length(s$minimum_people)!=1||!is.finite(s$minimum_people)||s$minimum_people>9007199254740991||s$minimum_people<20||s$minimum_people!=floor(s$minimum_people)) return(list())
+    edges <- s$edges
+    if(!is.list(edges)||length(edges)<3||length(edges)>65||!is.null(tail(edges,1)[[1]])) return(list())
+    finite <- head(edges,-1)
+    if(!all(vapply(finite,function(x) is.numeric(x)&&length(x)==1&&is.finite(x)&&x>=0&&x<=1e100,logical(1)))) return(list())
+    e <- unlist(finite);if(e[1]!=0||any(diff(e)<=0)||!is.list(s$levels)||!length(s$levels)||length(s$levels)>16) return(list())
+    previous <- seq_along(edges)-1L
+    for(level in s$levels) {
+      if(!is.list(level)||!length(level)||!all(vapply(level,function(x)is.numeric(x)&&length(x)==1&&is.finite(x)&&x==floor(x),logical(1)))) return(list())
+      v <- unlist(level);if(length(v)<2||v[1]!=0||tail(v,1)!=length(edges)-1||any(diff(v)<=0)||any(!v %in% previous)) return(list())
+      previous <- v
+    }
+    if(!identical(as.numeric(unlist(s$levels[[1]])),as.numeric(seq_along(edges)-1L))) return(list())
+    s$checksum <- digest::digest(readBin(path,'raw',n=file.info(path)$size),algo='sha256',serialize=FALSE);out[[s$numeric_policy_id]]<-s;seen<-c(seen,s$numeric_policy_id)
+  };out
+}
+
+registry_read_units <- function(path, fields) {
+  p<-registry_v2_read(path,262144)
+  if(!is.list(p)||!identical(sort(names(p)),sort(c('version','bindings')))||!identical(p$version,'registry-unit-evidence-v2')||!is.list(p$bindings)||length(p$bindings)>length(fields))return(list())
+  keys<-c('table_name','source_column','unit_code','stored_to_display_multiplier','stored_to_display_offset','evidence_id','evidence_source','evidence_revision','evidence_checksum','review_status','numeric_policy_id','numeric_policy_checksum','numeric_policy_version','evidence_tier')
+  seen<-character()
+  for(b in p$bindings) {
+    if(!is.list(b)||length(names(b))!=length(keys)||!setequal(names(b),keys)||!all(vapply(setdiff(keys,c('stored_to_display_multiplier','stored_to_display_offset')),function(k)is.character(b[[k]])&&length(b[[k]])==1&&nzchar(b[[k]])&&nchar(b[[k]])<=1024,logical(1))))return(list())
+    if(!all(vapply(c('stored_to_display_multiplier','stored_to_display_offset'),function(k)is.numeric(b[[k]])&&length(b[[k]])==1&&is.finite(b[[k]]),logical(1)))||b$stored_to_display_multiplier<=0||b$review_status!='verified'||b$evidence_tier!='authoritative_source_metadata'||b$numeric_policy_version!='registry-numeric-policy-v1'||!grepl('^[a-fA-F0-9]{64}$',b$evidence_checksum)||!grepl('^[a-f0-9]{64}$',b$numeric_policy_checksum))return(list())
+    matched <- Filter(function(f)identical(f$kind,'numeric')&&identical(f$table_name,b$table_name)&&identical(f$source_column,b$source_column),fields)
+    id<-registry_v2_json(b[c('table_name','source_column')]);if(length(matched)!=1L||id %in% seen)return(list());seen<-c(seen,id)
+  }
+  checksum<-digest::digest(readBin(path,'raw',n=file.info(path)$size),algo='sha256',serialize=FALSE)
+  lapply(p$bindings,function(b){b$binding_checksum<-checksum;b})
+}
+
+registry_configured_fields <- function(scope_path,legacy_path,policy_path,mapping_path,numeric_path="",unit_path="") {
+  scope <- registry_read_scope(scope_path)
+  legacy <- atlas_registry_read_fields(legacy_path,scope)
+  mappings <- registry_read_reviewed_mappings(mapping_path,scope)
+  p <- registry_read_v2_policy(policy_path,scope,legacy,mappings)
+  if(is.null(p))return(list())
+  bindings<-registry_read_units(unit_path,p$fields);policies<-registry_read_numeric_policy(numeric_path,p$fields)
+  lapply(p$fields,function(s) {
+    s$policy_checksum<-p$checksum;s$binding<-NULL;s$numeric_policy_missing<-FALSE
+    b<-Filter(function(b)identical(b$table_name,s$table_name)&&identical(b$source_column,s$source_column),bindings)
+    if(length(b)==1) {
+      b<-b[[1]];n<-policies[[b$numeric_policy_id]]
+      s$numeric_policy_missing<-is.null(n)
+      if(!is.null(n)&&identical(n$table_name,b$table_name)&&identical(n$source_column,b$source_column)&&identical(n$unit_code,b$unit_code)&&identical(n$checksum,b$numeric_policy_checksum))s$binding<-list(evidence=b,policy=n)
+    };s
+  })
 }
 
 registry_v2_row <- function(s,status,k,data_status='unknown') {

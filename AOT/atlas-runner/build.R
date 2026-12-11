@@ -80,13 +80,49 @@ build_atlas <- function(config_directory, output_directory, connection=NULL) {
                available=ifelse(valid, available, NA_real_), missing=ifelse(valid, missing, NA_real_),
                status=ifelse(valid, "released", "withheld_or_unavailable"), stringsAsFactors=FALSE)
   }
-  collect_all <- function() do.call(rbind, lapply(seq_len(nrow(map)), collect))
-  records <- if (any(map$source_type=="dataset")) {
+  references <- NULL
+  if(!is.null(config$guide_directory)) {
+    if(!scalar_text(config$guide_directory))fail("Invalid guide directory")
+    references <- atlas_confined_path(config_directory,config$guide_directory)
+    if(!dir.exists(references))fail("Guide directory is missing")
+    for(module in c("reader_guides","relationship_adapter","registry_groups","relationship_evidence","configured_pairs"))
+      source(file.path(.atlas_engine,"R",paste0(module,".R")),local=environment(),encoding="UTF-8")
+    private_run <- tempfile("relationship-run-")
+    if(!dir.create(private_run)||!dir.create(file.path(private_run,"logs")))fail("Cannot stage relationship evidence")
+    on.exit(unlink(private_run,recursive=TRUE),add=TRUE)
+    receipt_id <- basename(private_run)
+  }
+  if(!is.null(config$registry))
+    for(module in c("registry_groups","registry_contract","registry_producer","registry_privacy","configured_registry"))
+      source(file.path(.atlas_engine,"R",paste0(module,".R")),local=environment(),encoding="UTF-8")
+  collect_all <- function() {
+    records <- do.call(rbind, lapply(seq_len(nrow(map)), collect))
+    registry <- if(!is.null(config$registry))
+      atlas_collect_configured_registry(config_directory,config$registry,map,connection,k,config$fields)
+    if(!is.null(references))
+      atlas_collect_configured_pairs(.atlas_engine,references,private_run,receipt_id,map,connection,k,in_snapshot=TRUE)
+    list(records=records,registry=registry)
+  }
+  published_data <- if (any(map$source_type=="dataset")) {
     DBI::dbWithTransaction(connection, {
       DBI::dbExecute(connection,"SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+      if("db_name" %in% names(map)) {
+        declared <- map$db_name[map$source_type=="dataset"]
+        actual <- DBI::dbGetQuery(connection,"SELECT current_database() AS database_name")$database_name
+        if(length(actual)!=1L || is.na(actual) || any(!is.na(declared) & nzchar(declared) & declared!=actual))
+          fail("Source map database identity differs from the open connection")
+      }
       collect_all()
     })
   } else collect_all()
+  records <- published_data$records
+  registry_assets <- character()
+  registry_link <- ""
+  if(!is.null(published_data$registry)) {
+    utils::write.csv(published_data$registry,file.path(site,"registry.csv"),row.names=FALSE,na="",fileEncoding="UTF-8")
+    registry_assets <- "registry.csv"
+    registry_link <- "<p><a href='registry.csv'>Download screened registry outcomes</a></p>"
+  }
   utils::write.csv(records, file.path(site,"fields.csv"), row.names=FALSE, na="", fileEncoding="UTF-8")
   escape <- function(x) {
     x <- gsub("&", "&amp;", x, fixed=TRUE)
@@ -102,21 +138,57 @@ build_atlas <- function(config_directory, output_directory, connection=NULL) {
   }
   dir.create(file.path(site, "table-descriptors"))
   dir.create(file.path(site, "output-shards"))
-  build_id <- digest::digest(list(config,records), algo="sha256")
+  public_guides <- list()
+  if(!is.null(references)) {
+    dir.create(file.path(site,"downloads"))
+    capture <- function(name,key,data) public_guides[[name]] <<- list(key=key,data=data)
+    atlas_write_reader_guides(site,.atlas_engine,NULL,write_asset,private_run,receipt_id,k,references,capture)
+  }
+  runtime <- c("build.R","R/package.R","R/transport.R","web/shard-reader.js","web/field-reader.js",
+               if(!is.null(references))c("web/guide.js","web/guide-host.js","R/reader_guides.R","OPERATING.txt"))
+  runtime_hashes <- unname(vapply(file.path(.atlas_engine,runtime),atlas_public_hash,character(1)))
+  build_id <- digest::digest(list(config$title,k,records,published_data$registry,public_guides,runtime_hashes),algo="sha256")
   columns <- lapply(names(records), function(key) list(key=key, label=key,
     type=if(key %in% c("available","missing")) "number" else "string"))
   table <- list(id="fields",title="Field metadata",status="available",columns=columns)
   rows <- unname(lapply(seq_len(nrow(records)), function(i)
     lapply(records[i,,drop=FALSE], function(value) if(is.na(value)) NULL else value)))
-  published <- atlas_write_table_shards(table,rows,write_asset,build_id,"window.ATLAS_OUTPUTS")
+  published <- atlas_write_table_shards(table,rows,write_asset,build_id,"window.ATLAS_OUTPUTS",
+                                        locator=function(row)list(row$source,row$column_name))
   if(published$table$represented_row_count!=nrow(records))fail("Incomplete field metadata publication")
   directory <- list(schema_version=2L,build_id=build_id,minimum_cell_count=k,tables=list(
     list(id=table$id,title=table$title,status=table$status,descriptor="table-descriptors/fields.js")))
   write_asset("directory.js",paste0("window.ATLAS_DIRECTORY = ",atlas_bundle_json(directory),";\n"))
+  guide_assets <- character()
+  guide_menu <- ""
+  if(!is.null(references)) {
+    for(name in names(public_guides))
+      atlas_emit_reader_reference(name,public_guides[[name]]$key,public_guides[[name]]$data,build_id,write_asset)
+    for(asset in c("guide.js","guide-host.js")) {
+      if(!file.copy(file.path(.atlas_engine,"web",asset),file.path(site,asset)))fail("Cannot stage the guide renderer")
+    }
+    if(!file.copy(file.path(.atlas_engine,"OPERATING.txt"),file.path(site,"OPERATING.txt")))fail("Cannot stage operating instructions")
+    guide_menu <- paste0("<nav aria-label='Reference guides'><ul>",
+      "<li><a href='guides.html#quickstart/quickstart-resources'>Resource relationships</a></li>",
+      "<li><a href='guides.html#quickstart/quickstart-definitions'>Field definitions</a></li>",
+      "<li><a href='guides.html#quickstart/quickstart-recipes'>Study walkthroughs</a></li></ul></nav>")
+    write_asset("guides.html",paste0("<!doctype html><html lang='en'><meta charset='utf-8'>",
+      "<meta name='viewport' content='width=device-width, initial-scale=1'><title>",escape(config$title)," guides</title>",
+      "<link rel='icon' href='data:,'><style>body{font:1rem/1.5 system-ui;max-width:65rem;margin:auto;padding:2rem}",
+      ".topic-links{display:flex;flex-wrap:wrap;gap:1rem}dt{font-weight:bold}dd{margin:0 0 .75rem}</style>",
+      "<main><a href='index.html'>Field directory</a><h1 id='route-title'></h1><div id='task-content'></div>",
+      "<div id='route-content'></div></main><script src='directory.js'></script><script src='reader-guides.js'></script>",
+      "<script src='reader-resources.js'></script><script src='reader-review.js'></script>",
+      "<script src='guide.js'></script><script src='guide-host.js'></script></html>"))
+    guide_assets <- c("guides.html","guide.js","guide-host.js","OPERATING.txt","reader-guides.js","reader-resources.js",
+      "reader-review.js",list.files(site,pattern="^reader-review-[0-9]+[.]js$"),paste0("downloads/",
+      c("resource-guide.csv","resource-pairs.csv","unassigned-sources.csv","registry-definition-review.csv","registry-definition-sources.csv")))
+  }
   html <- paste0("<!doctype html><html lang='en'><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'>",
        "<title>",escape(config$title),"</title><link rel='icon' href='data:,'><style>body{font:1rem/1.5 system-ui;max-width:65rem;margin:auto;padding:2rem}",
        "table{border-collapse:collapse}td,th{text-align:left;padding:.4rem 1rem;border-bottom:1px solid #ccc}</style>",
-       "<main><h1>",escape(config$title),"</h1><p><a href='fields.csv'>Download field metadata</a></p>",
+       "<main><h1>",escape(config$title),"</h1>",guide_menu,"<p><a href='fields.csv'>Download field metadata</a></p>",registry_link,
+       "<p><a id='back' hidden>Back to selected item</a></p>",
        "<button type='button' id='load'>Browse fields</button><p id='status' role='status'></p>",
        "<section id='results' hidden><label>Filter this page <input id='field-filter' type='search'></label>",
        "<table><thead><tr><th>Source</th><th>Field</th><th>Storage type</th><th>Available records</th>",
@@ -126,7 +198,7 @@ build_atlas <- function(config_directory, output_directory, connection=NULL) {
        "<script src='field-reader.js'></script></html>")
   write_asset("index.html",html)
   assets <- c("index.html","fields.csv","directory.js","shard-reader.js","field-reader.js",
-              "table-descriptors/fields.js", vapply(published$table$shards,function(s)s$src,character(1)))
+              "table-descriptors/fields.js",vapply(published$table$shards,function(s)s$src,character(1)),guide_assets,registry_assets)
   entries <- lapply(assets, function(name) {
     path <- file.path(site,name)
     list(path=name, bytes=unname(file.info(path)$size), sha256=atlas_public_hash(path))

@@ -156,9 +156,9 @@ rank_table_candidates <- function(candidates, tables, limit = 5L) {
 
 normalized_table_key <- function(x) {
   x <- as.character(x)
-  x <- gsub("Ã¸|ø|Ø", "oe", x)
-  x <- gsub("Ã¦|æ|Æ", "ae", x)
-  x <- gsub("Ã¥|å|Å", "aa", x)
+  x <- gsub("\u00c3\u00b8|\u00f8|\u00d8", "oe", x)
+  x <- gsub("\u00c3\u00a6|\u00e6|\u00c6", "ae", x)
+  x <- gsub("\u00c3\u00a5|\u00e5|\u00c5", "aa", x)
   folded <- suppressWarnings(iconv(x, from = "", to = "ASCII//TRANSLIT", sub = ""))
   folded[is.na(folded)] <- x[is.na(folded)]
   gsub("[^a-z0-9]", "", tolower(folded))
