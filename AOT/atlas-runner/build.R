@@ -133,7 +133,7 @@ build_atlas <- function(config_directory, output_directory, connection=NULL) {
   write_asset <- function(relative, text) {
     writeBin(charToRaw(enc2utf8(text)), file.path(site, relative))
   }
-  for (asset in c("shard-reader.js","field-search.js","field-reader.js")) {
+  for (asset in c("shard-reader.js","field-search.js","field-view.js","field-reader.js","shell.css")) {
     if (!file.copy(file.path(.atlas_engine,"web",asset), file.path(site,asset)))
       fail("Cannot stage the offline reader")
   }
@@ -145,7 +145,8 @@ build_atlas <- function(config_directory, output_directory, connection=NULL) {
     capture <- function(name,key,data) public_guides[[name]] <<- list(key=key,data=data)
     atlas_write_reader_guides(site,.atlas_engine,NULL,write_asset,private_run,receipt_id,k,references,capture)
   }
-  runtime <- c("build.R","R/package.R","R/transport.R","R/reader_guides.R","web/shard-reader.js","web/field-search.js","web/field-reader.js",
+  runtime <- c("build.R","R/package.R","R/transport.R","R/reader_guides.R","web/shard-reader.js",
+               "web/field-search.js","web/field-view.js","web/field-reader.js","web/shell.css",
                if(!is.null(references))c("web/guide.js","web/guide-host.js","OPERATING.txt"))
   runtime_hashes <- unname(vapply(file.path(.atlas_engine,runtime),atlas_public_hash,character(1)))
   build_id <- digest::digest(list(config$title,k,records,published_data$registry,public_guides,runtime_hashes),algo="sha256")
@@ -191,19 +192,24 @@ build_atlas <- function(config_directory, output_directory, connection=NULL) {
       c("resource-guide.csv","resource-pairs.csv","unassigned-sources.csv","registry-definition-review.csv","registry-definition-sources.csv")))
   }
   html <- paste0("<!doctype html><html lang='en'><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'>",
-       "<title>",escape(config$title),"</title><link rel='icon' href='data:,'><style>body{font:1rem/1.5 system-ui;max-width:65rem;margin:auto;padding:2rem}",
+       "<title>",escape(config$title),"</title><link rel='icon' href='data:,'><link rel='stylesheet' href='shell.css'>",
+       "<style>body{max-width:65rem;margin:auto;padding:1rem}.field-table{overflow-x:auto}",
        "table{border-collapse:collapse}td,th{text-align:left;padding:.4rem 1rem;border-bottom:1px solid #ccc}</style>",
-       "<main><h1>",escape(config$title),"</h1>",guide_menu,"<p><a href='fields.csv'>Download field metadata</a></p>",registry_link,
-       "<p><a id='back' hidden>Back to selected item</a></p>",
+       "<main><h1>",escape(config$title),"</h1><p><a id='back' hidden>Back to selected item</a></p>",
+       "<section id='selected-field' aria-labelledby='selected-heading' hidden><h2 id='selected-heading'>Field availability</h2>",
+       "<p><code id='selected-identity'></code></p><p id='selected-status' role='status'></p></section>",
+       "<details class='shell-tools' id='topic-tools' open><summary>Guides and downloads</summary>",guide_menu,
+       "<p><a href='fields.csv'>Download field metadata</a></p>",registry_link,"</details>",
        "<button type='button' id='load'>Browse fields</button><p id='status' role='status'></p>",
-       "<section id='results' hidden><label>Filter this page <input id='field-filter' type='search'></label>",
+       "<section id='results' hidden><details class='shell-tools' id='field-search-tools' open><summary>Browse field metadata</summary>",
+       "<label>Filter this page <input id='field-filter' type='search'></label><div class='field-table'>",
        "<table><thead><tr><th>Source</th><th>Field</th><th>Storage type</th><th>Available records</th>",
-       "<th>Missing records</th></tr></thead><tbody id='fields'></tbody></table>",
+       "<th>Missing records</th></tr></thead><tbody id='fields'></tbody></table></div>",
        "<button type='button' id='previous'>Previous page</button> <button type='button' id='next'>Next page</button>",
-       "</section></main><script src='directory.js'></script><script src='shard-reader.js'></script>",
-       "<script src='field-search.js'></script><script src='field-reader.js'></script></html>")
+       "</details></section></main><script src='directory.js'></script><script src='shard-reader.js'></script>",
+       "<script src='field-search.js'></script><script src='field-view.js'></script><script src='field-reader.js'></script></html>")
   write_asset("index.html",html)
-  assets <- c("index.html","fields.csv","directory.js","shard-reader.js","field-search.js","field-reader.js",
+  assets <- c("index.html","fields.csv","directory.js","shard-reader.js","field-search.js","field-view.js","field-reader.js","shell.css",
               "table-descriptors/fields.js",vapply(published$table$shards,function(s)s$src,character(1)),guide_assets,registry_assets)
   entries <- lapply(assets, function(name) {
     path <- file.path(site,name)
