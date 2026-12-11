@@ -1,0 +1,84 @@
+# Reader information comes from project references and screened year/quality rows.
+atlas_reader_year_limits <- function(canonical) {
+  key <- function(source, field) paste(source, field, sep = "\n")
+  years <- vapply(canonical$atlas_temporal_coverage_years, function(r) key(r$table_name, r$date_column), character(1))
+  complete <- Filter(function(r) identical(r$dimension, 'year') && identical(r$collection_status, 'complete'), canonical$atlas_coverage_status)
+  scoped <- setdiff(vapply(complete, function(r) key(r$table_name, r$column_name), character(1)), years)
+  limitations <- Filter(function(r) key(r$table_name, r$date_column) %in% scoped &&
+    identical(r$quality_state, 'unrecognised') && length(r$n_rows) == 1L && !is.na(r$n_rows), canonical$atlas_date_quality_counts)
+  unname(lapply(limitations, function(r) list(source=r$table_name, field=r$date_column, records=r$n_rows)))
+}
+
+atlas_write_reader_guides <- function(stage, project_root, build_id, write, run_dir, run_id, minimum) {
+  config <- function(name) {
+    path <- atlas_confined_path(project_root, paste0('config/',name,'.json'))
+    if(!file.exists(path)) return(list())
+    if(file.info(path)$size > 2097152) stop('Reader reference exceeds the configuration budget',call.=FALSE)
+    jsonlite::fromJSON(path,simplifyVector=FALSE)
+  }
+  emit <- function(name, key, data) {
+    write(paste0(name,'.js'), paste0('window.',key,' = ', atlas_bundle_json(list(build_id=build_id,data=data)),';\n'))
+  }
+  flatten <- function(columns, rows, name) {
+    csv_rows <- lapply(rows, function(r) lapply(r, function(v) if(is.list(v)) paste(unlist(v),collapse=' | ') else v))
+    atlas_public_csv(file.path(stage,'downloads',name), columns, csv_rows)
+  }
+  text_value <- function(v)is.character(v) && length(v)==1L && !is.na(v)
+  project <- function(rows, keys, list_key='') unname(lapply(rows, function(r) {
+    if(!all(keys %in% names(r))) stop('Incomplete reader reference',call.=FALSE)
+    valid <- vapply(keys,function(k)if(k==list_key)is.list(r[[k]]) && is.null(names(r[[k]])) && all(vapply(r[[k]],text_value,logical(1))) else text_value(r[[k]]),logical(1))
+    if(!all(valid))stop('Invalid reader reference field',call.=FALSE)
+    r[keys]
+  }))
+  guides <- config('study-guides')
+  if(length(guides)) {
+    reviewed <- list()
+    for(audience in c('clinician','researcher')) {
+      guide <- guides[[audience]]
+      reviewed[[audience]] <- project(list(guide),c('title','intro'))[[1]]
+      reviewed[[audience]]$steps <- lapply(guide$steps,function(step)
+        project(list(step),intersect(c('heading','body','source','field','view','pair','action'),names(step)))[[1]])
+    }
+    reviewed$operator <- lapply(guides$operator[c('rstudio','terminal','preflight')], function(v) project(list(v),c('title','steps','command'),'steps')[[1]])
+    guides <- reviewed
+  }
+  emit('reader-guides','ATLAS_STUDY_GUIDES',guides)
+  mapping <- config('resource-relationships')
+  resource_keys <- c('id','label','domain','sources','row_grain','role','derivation','time_anchor','evidence')
+  pair_keys <- c('id','left','right','label','basis','scope','route_status')
+  resources <- project(mapping$resources, resource_keys,'sources')
+  pairs <- project(mapping$pairs, pair_keys)
+  unassigned_keys <- c('source','role','reason')
+  unassigned <- project(mapping$unassigned_sources,unassigned_keys)
+  measured <- list()
+  if(length(pairs)) {
+    source(file.path(project_root,'R/relationship_adapter.R'), local=TRUE, encoding='UTF-8')
+    measured <- atlas_relationship_public(project_root,run_dir,run_id,minimum)
+  }
+  emit('reader-resources','ATLAS_RESOURCES',list(resources=resources,pairs=pairs,measured=measured,unassigned_sources=unassigned))
+  flatten(resource_keys, resources, 'resource-guide.csv')
+  flatten(pair_keys, pairs, 'resource-pairs.csv')
+  flatten(unassigned_keys, unassigned, 'unassigned-sources.csv')
+  review <- config('registry-field-review')
+  keys <- c('table_name','source_column','label','topic','phase','definition_status','definition','source_id','locator','form_unit','form_codes','stored_evidence_status','review_action')
+  fields <- project(review$fields, keys)
+  ref_keys <- c('id','title','url','revision')
+  refs <- project(review$sources, ref_keys)
+  index <- list()
+  if(length(fields)) for(offset in seq(1L,length(fields),by=32L)) {
+    page <- (offset-1L) %/% 32L+1L
+    chunk <- fields[offset:min(offset+31L,length(fields))]
+    emit(paste0('reader-review-',page), paste0('ATLAS_REVIEW_PAGE_',page), chunk)
+    index <- c(index,lapply(chunk,function(r)c(r[keys[1:5]],list(page=page))))
+  }
+  emit('reader-review','ATLAS_REGISTRY_REVIEW',list(index=index,sources=refs))
+  flatten(keys,fields,'registry-definition-review.csv')
+  flatten(ref_keys,refs,'registry-definition-sources.csv')
+  display <- config('reader-display')
+  tables <- display$field_tables
+  if(length(tables) && (!is.list(tables) || !is.null(names(tables)) ||
+     !all(vapply(tables,function(v) text_value(v) && grepl('^[A-Za-z0-9_-]+$',v),logical(1)))))
+    stop('Invalid reader display table reference', call.=FALSE)
+  list(sources=project(display$sources,c('table','label')), field_tables=as.list(tables))
+}
+

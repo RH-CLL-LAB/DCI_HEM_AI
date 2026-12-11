@@ -1,0 +1,30 @@
+Build a field directory
+
+Install R and the packages jsonlite, digest and zip. For database sources also
+install DBI and RPostgres. Configure credentials locally through the PostgreSQL
+client or pass an open DBI connection to build_atlas in an R session.
+
+Create a directory outside the checkout with an atlas.json conforming to
+atlas.schema.json and a tab-delimited source map. The map header must include
+table_name, source_type, source, priority and profile_mode. Use one unique
+table_name per source and list its approved columns in the fields object.
+For a file source, use file and a relative CSV or TSV filename in source.
+For a database source, use dataset and include exact schema and table columns.
+Set the priority to a positive integer and the profile_mode to summary.
+
+Run Rscript build.R CONFIG_DIRECTORY NEW_OUTPUT_DIRECTORY. In RStudio, source
+build.R and call build_atlas with the same two directories. Open site/index.html
+from disk or unpack site.zip. fields.csv contains field types and counts that
+pass the configured minimum for both available and missing records.
+
+Restore a specialised local deployment
+
+With Python 3.9 or later, run the following using a trusted matching profile.
+
+  python assemble.py LOCAL_PROFILE NEW_PROJECT_DIRECTORY
+
+To restore the project and run its offline publisher on a retained local run,
+add --rebuild LOCAL_RUN_DIRECTORY. Use --rscript PATH when Rscript is outside
+the search path. The profile supplies the project layout, local definitions and
+deployment-specific adapters. Assembly verifies the hash of each restored file
+before making the project available.
