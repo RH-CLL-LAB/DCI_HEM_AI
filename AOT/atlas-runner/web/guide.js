@@ -13,15 +13,18 @@
     const {route,esc,target,title,reader}=ctx;
     const address=(page,params)=>guideUrl(reader.explorerPage+'#quickstart/quickstart-',page,params);
     const page=route.sub.replace(/^quickstart-/,'');
-    const here=address(page,Object.fromEntries(route.p));
+    let here=address(page,Object.fromEntries(route.p));
     const link=(url,label)=>'<a href="'+esc(url)+'">'+esc(label)+'</a>';
     const list=(items)=>'<ol>'+items.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ol>';
     const facts=(fields)=>'<dl class="answer-facts">'+fields.filter(([,v])=>v!==undefined&&v!==null&&v!=='').map(([k,v])=>'<div><dt>'+esc(k)+'</dt><dd>'+esc(v)+'</dd></div>').join('')+'</dl>';
     const back=route.p.get('from');
     title.textContent=pages[page]||pages.recipes;
-    const nav=Object.entries(pages).map(([id,label])=>id===page?'<span aria-current="page">'+esc(label)+'</span>':link(address(id),label)).join('');
-    document.getElementById('task-content').innerHTML='<nav class="topic-links" aria-label="Atlas guides">'+nav+'</nav>'+(reader.safeReturn(back)?link(back,'Back to selected item'):'');
     const guides=window.ATLAS_STUDY_GUIDES?.data||{};
+    const nav=ids=>ids.map(id=>id===page?'<span aria-current="page">'+esc(pages[id])+'</span>':link(address(id),pages[id])).join('');
+    const tools=['rstudio','terminal','preflight'];
+    const technical='<details class="guide-technical"'+(tools.includes(page)?' open':'')+'><summary>Technical instructions</summary><nav class="topic-links">'+nav(tools)+'</nav></details>';
+    document.getElementById('task-content').innerHTML=(!ctx.directory&&reader.safeReturn(back)?link(back,'Back to selected item'):'')+
+      '<nav class="topic-links" aria-label="Atlas guides">'+nav(['recipes','resources','definitions'])+'</nav>'+technical;
     function stepLink(step) {
       if(step.field) return reader.fieldLink(step.source,step.field,here);
       if(step.pair) return address('resources',{pair:step.pair,from:here});
@@ -97,8 +100,9 @@
       }
       const q=route.p.get('filter')||route.field||route.source||'';
       const matchesQuery=window.createAtlasFieldMatcher(q);
-      const matches=index.filter(r=>matchesQuery([r.table_name,r.source_column,r.label,r.phase,r.topic]));
-      target.innerHTML=searchForm('Find a registry field, label or form phase',q,matches.length+' of '+index.length+' reviewed fields')+
+      const lookup=window.atlasReviewedFields(window.ATLAS_REGISTRY_REVIEW.data,ctx.directory?.reader_display?.sources);
+      const matches=index.filter(r=>matchesQuery(lookup(r.table_name,r.source_column).terms));
+      target.innerHTML=searchForm('Find a registry field, definition, synonym or form phase',q,matches.length+' of '+index.length+' reviewed fields')+
         '<ul class="guide-directory">'+matches.map(r=>'<li>'+link(address('definitions',{source:r.table_name,field:r.source_column,from:here}),r.label)+' · <code>'+esc(r.table_name)+'.'+esc(r.source_column)+'</code></li>').join('')+'</ul><nav class="topic-links">'+link('downloads/registry-definition-review.csv','Download field reviews')+link('downloads/registry-definition-sources.csv','Download citations')+'</nav>';
       bindFilter('definitions');return;
     }
@@ -109,14 +113,41 @@
     }
     if(page==='recipes'){
       const audience=route.p.get('audience');
-      if(!['clinician','researcher'].includes(audience)) {
-        target.innerHTML='<ul>'+['clinician','researcher'].filter(a=>guides[a]).map(a=>'<li>'+link(address('recipes',{audience:a}),guides[a].title)+'</li>').join('')+'</ul>';
+      const audiences=['clinician','researcher','checklist'];
+      if(!audiences.includes(audience)) {
+        target.innerHTML='<ul>'+audiences.filter(a=>guides[a]).map(a=>'<li>'+link(address('recipes',{audience:a}),guides[a].title)+'</li>').join('')+'</ul>';
         return;
       }
       const guide=guides[audience];
       if(guide) {
         title.textContent=guide.title;
-        target.innerHTML='<p>'+esc(guide.intro)+'</p><ol class="guide-steps">'+guide.steps.map(step=>'<li><h2>'+esc(step.heading)+'</h2><p>'+esc(step.body)+'</p>'+link(stepLink(step),step.action)+'</li>').join('')+'</ol>';
+        const checklist=audience==='checklist';
+        target.innerHTML='<p>'+esc(guide.intro)+'</p><ol class="guide-steps">'+guide.steps.map(step=>{
+          const heading=checklist?'<label><input type="checkbox"> '+esc(step.heading)+'</label>':esc(step.heading);
+          return '<li><h2>'+heading+'</h2><p>'+esc(step.body)+'</p>'+link(stepLink(step),step.action)+'</li>';
+        }).join('')+'</ol>';
+        if(checklist) {
+          target.insertAdjacentHTML('beforeend','<p role="status" id="check-progress"></p>');
+          const boxes=Array.from(target.querySelectorAll('input[type=checkbox]'));
+          const update=()=>{
+            const checked=boxes.map(box=>box.checked?'1':'0').join('');
+            route.p.set('checks',checked);
+            here=address('recipes',Object.fromEntries(route.p));
+            window.history.replaceState(null,'',here);
+            target.querySelectorAll('.guide-steps a').forEach((a,i)=>{
+              a.href=stepLink(guide.steps[i]);
+            });
+            const pending=boxes.filter(box=>!box.checked).length;
+            document.getElementById('check-progress').textContent=pending?
+              pending+' requirements still need evidence. Review them before estimating the cohort.':
+              'All items marked for this review. Confirm the study definition with your data manager.';
+          };
+          boxes.forEach((box,i)=>{
+            box.checked=route.p.get('checks')?.[i]==='1';
+            box.onchange=update;
+          });
+          update();
+        }else if(guides.checklist)target.innerHTML+='<p>'+link(address('recipes',{audience:'checklist',from:here}),guides.checklist.title)+'</p>';
         return;
       }
     }

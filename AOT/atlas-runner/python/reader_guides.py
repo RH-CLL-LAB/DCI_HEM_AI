@@ -23,7 +23,7 @@ def year_limitations(canonical):
             and r.get('quality_state') == 'unrecognised' and r.get('n_rows') is not None]
 
 
-def write_reader_guides(stage, root, build_id, write, compact, run_dir, run_id, minimum):
+def write_reader_guides(stage, root, build_id, write, compact, run_dir, run_id, minimum, coverage=()):
     def config(name):
         path = confined_path(root, 'config/' + name + '.json')
         if not path.is_file():
@@ -55,7 +55,9 @@ def write_reader_guides(stage, root, build_id, write, compact, run_dir, run_id, 
     guides = config('study-guides')
     if guides:
         reviewed = {}
-        for audience in ('clinician', 'researcher'):
+        for audience in ('clinician', 'researcher', 'checklist'):
+            if audience == 'checklist' and audience not in guides:
+                continue
             guide = guides[audience]
             steps = [columns([step], [k for k in ('heading','body','source','field','view','pair','action') if k in step])[0] for step in guide['steps']]
             reviewed[audience] = columns([guide], ['title','intro'])[0] | dict(steps=steps)
@@ -74,7 +76,10 @@ def write_reader_guides(stage, root, build_id, write, compact, run_dir, run_id, 
     if pairs:
         from relationship_public import relationship_public
         measured = relationship_public(root, run_dir, run_id, minimum)
-    script('reader-resources', 'ATLAS_RESOURCES', dict(resources=resources, pairs=pairs, measured=measured, unassigned_sources=unassigned))
+    limits = columns([r for r in coverage if r['dimension'] in ('year','region') and r['collection_status'] != 'complete'],
+                     ['table_name','dimension','collection_status'])
+    script('reader-resources', 'ATLAS_RESOURCES', dict(resources=resources, pairs=pairs, measured=measured,
+                                                      unassigned_sources=unassigned, limits=limits))
     csv_file('resource-guide.csv', resource_keys, resources)
     csv_file('resource-pairs.csv', pair_keys, pairs)
     csv_file('unassigned-sources.csv', unassigned_keys, unassigned)
@@ -82,17 +87,21 @@ def write_reader_guides(stage, root, build_id, write, compact, run_dir, run_id, 
     keys = 'table_name source_column label topic phase definition_status definition source_id locator form_unit form_codes stored_evidence_status review_action'.split()
     fields = columns(review.get('fields', []), keys)
     refs = columns(review.get('sources', []), ['id','title','url','revision'])
+    display = config('reader-display')
+    synonyms = columns(display.get('synonyms', []), ['table_name','source_column','terms'], 'terms')
+    suggestions = columns(display.get('search_routes', []), ['terms','label','route'], 'terms')
+    if any(not re.fullmatch(r'[a-z0-9-]+/[a-z0-9-]+', item['route']) for item in suggestions):
+        raise ValueError('Invalid search route')
     index = []
     for offset in range(0, len(fields), 32):
         chunk = fields[offset:offset+32]
         page = offset // 32 + 1
         script('reader-review-' + str(page), 'ATLAS_REVIEW_PAGE_' + str(page), chunk)
         for row in chunk:
-            index.append({k: row[k] for k in keys[:5]} | dict(page=page))
-    script('reader-review', 'ATLAS_REGISTRY_REVIEW', dict(index=index, sources=refs))
+            index.append({k: row[k] for k in keys[:5]+['definition']} | dict(page=page))
+    script('reader-review', 'ATLAS_REGISTRY_REVIEW', dict(index=index, sources=refs, synonyms=synonyms, suggestions=suggestions))
     csv_file('registry-definition-review.csv', keys, fields)
     csv_file('registry-definition-sources.csv', ['id','title','url','revision'], refs)
-    display = config('reader-display')
     tables = display.get('field_tables', [])
     if not isinstance(tables, list) or not all(isinstance(t, str) and re.fullmatch(r'[A-Za-z0-9_-]+', t) for t in tables):
         raise ValueError('Invalid reader display table reference')

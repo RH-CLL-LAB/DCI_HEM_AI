@@ -27,7 +27,8 @@ atlas_emit_reader_reference <- function(name,key,data,build_id,write) {
 }
 
 atlas_write_reader_guides <- function(stage, project_root, build_id, write, run_dir, run_id, minimum,
-                                     config_directory=file.path(project_root,'config'), emit_reference=NULL) {
+                                     config_directory=file.path(project_root,'config'), emit_reference=NULL,
+                                     coverage=list()) {
   config <- function(name) {
     if(!dir.exists(config_directory))return(list())
     path <- atlas_confined_path(config_directory, paste0(name,'.json'))
@@ -50,7 +51,7 @@ atlas_write_reader_guides <- function(stage, project_root, build_id, write, run_
   guides <- config('study-guides')
   if(length(guides)) {
     reviewed <- list()
-    for(audience in c('clinician','researcher')) {
+    for(audience in c('clinician','researcher',intersect('checklist',names(guides)))) {
       guide <- guides[[audience]]
       reviewed[[audience]] <- project(list(guide),c('title','intro'))[[1]]
       reviewed[[audience]]$steps <- lapply(guide$steps,function(step)
@@ -72,7 +73,10 @@ atlas_write_reader_guides <- function(stage, project_root, build_id, write, run_
     source(file.path(project_root,'R/relationship_adapter.R'), local=TRUE, encoding='UTF-8')
     measured <- atlas_relationship_public(project_root,run_dir,run_id,minimum,config_directory)
   }
-  emit('reader-resources','ATLAS_RESOURCES',list(resources=resources,pairs=pairs,measured=measured,unassigned_sources=unassigned))
+  limits <- Filter(function(r) r$dimension %in% c('year','region') &&
+    r$collection_status != 'complete', coverage)
+  emit('reader-resources','ATLAS_RESOURCES',list(resources=resources,pairs=pairs,measured=measured,
+    unassigned_sources=unassigned,limits=project(limits,c('table_name','dimension','collection_status'))))
   flatten(resource_keys, resources, 'resource-guide.csv')
   flatten(pair_keys, pairs, 'resource-pairs.csv')
   flatten(unassigned_keys, unassigned, 'unassigned-sources.csv')
@@ -81,17 +85,22 @@ atlas_write_reader_guides <- function(stage, project_root, build_id, write, run_
   fields <- project(review$fields, keys)
   ref_keys <- c('id','title','url','revision')
   refs <- project(review$sources, ref_keys)
+  display <- config('reader-display')
+  synonyms <- project(display$synonyms,c('table_name','source_column','terms'),'terms')
+  suggestions <- project(display$search_routes,c('terms','label','route'),'terms')
+  for(item in suggestions) {
+    if(!grepl('^[a-z0-9-]+/[a-z0-9-]+$',item$route)) stop('Invalid search route',call.=FALSE)
+  }
   index <- list()
   if(length(fields)) for(offset in seq(1L,length(fields),by=32L)) {
     page <- (offset-1L) %/% 32L+1L
     chunk <- fields[offset:min(offset+31L,length(fields))]
     emit(paste0('reader-review-',page), paste0('ATLAS_REVIEW_PAGE_',page), chunk)
-    index <- c(index,lapply(chunk,function(r)c(r[keys[1:5]],list(page=page))))
+    index <- c(index,lapply(chunk,function(r)c(r[c(keys[1:5],'definition')],list(page=page))))
   }
-  emit('reader-review','ATLAS_REGISTRY_REVIEW',list(index=index,sources=refs))
+  emit('reader-review','ATLAS_REGISTRY_REVIEW',list(index=index,sources=refs,synonyms=synonyms,suggestions=suggestions))
   flatten(keys,fields,'registry-definition-review.csv')
   flatten(ref_keys,refs,'registry-definition-sources.csv')
-  display <- config('reader-display')
   tables <- display$field_tables
   if(length(tables) && (!is.list(tables) || !is.null(names(tables)) ||
      !all(vapply(tables,function(v) text_value(v) && grepl('^[A-Za-z0-9_-]+$',v),logical(1)))))

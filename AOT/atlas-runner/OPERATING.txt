@@ -51,6 +51,13 @@ pair, or view with source. operator contains rstudio, terminal and preflight,
 each with title, a list of steps and a command string. Reference text in these
 files appears on the website. Supply only material approved for readers.
 
+An optional checklist in study-guides.json uses the same title, intro and
+steps as a walkthrough. Its checkboxes preserve progress in the local link.
+To extend definition search, add a synonyms array in reader-display.json.
+Each entry has table_name, source_column and a terms array of approved names.
+The deployment explorer also accepts search_routes entries with a terms
+array, label and a relative topic/page route.
+
 Open the guide links in index.html to inspect row grain, relationship evidence
 and definition provenance, or follow a configured workflow to an exact field.
 
