@@ -138,9 +138,10 @@
               a.href=stepLink(guide.steps[i]);
             });
             const pending=boxes.filter(box=>!box.checked).length;
-            document.getElementById('check-progress').textContent=pending?
-              pending+' requirements still need evidence. Review them before estimating the cohort.':
-              'All items marked for this review. Confirm the study definition with your data manager.';
+            const progress=document.getElementById('check-progress');
+            if(pending===0)progress.textContent='All items marked for this review. Confirm the study definition with your data manager.';
+            else if(pending===1)progress.textContent='One requirement still needs evidence. Review it before estimating the cohort.';
+            else progress.textContent=pending+' requirements still need evidence. Review them before estimating the cohort.';
           };
           boxes.forEach((box,i)=>{
             box.checked=route.p.get('checks')?.[i]==='1';
