@@ -61,6 +61,9 @@ def write_reader_guides(stage, root, build_id, write, compact, run_dir, run_id, 
             guide = guides[audience]
             steps = [columns([step], [k for k in ('heading','body','source','field','view','pair','action') if k in step])[0] for step in guide['steps']]
             reviewed[audience] = columns([guide], ['title','intro'])[0] | dict(steps=steps)
+        if guides.get('checklist', {}).get('requirements'):
+            reviewed['checklist']['requirements'] = columns(guides['checklist']['requirements'],
+                                                            ['left','right','dates','repeat','check'])
         reviewed['operator'] = {name: columns([guides['operator'][name]], ['title','steps','command'], 'steps')[0]
                                 for name in ('rstudio','terminal','preflight')}
         guides = reviewed
@@ -112,6 +115,7 @@ def write_reader_guides(stage, root, build_id, write, compact, run_dir, run_id, 
         if (not re.fullmatch(r'[a-z0-9-]+', r['topic']) or r['audience'] not in titles
                 or bool(r['pair']) != bool(r['pair_label']) or (r['pair'] and r['pair'] not in pair_ids)):
             raise ValueError('Invalid walkthrough route reference')
-    return dict(sources=columns(display.get('sources', []), ['table','label']), field_tables=tables,
+    notes = columns(display.get('date_notes', []), ['table','field','label','note'])
+    return dict(date_notes=notes, sources=columns(display.get('sources', []), ['table','label']), field_tables=tables,
                 guide_titles=titles, guide_routes=routes)
 

@@ -57,6 +57,9 @@ atlas_write_reader_guides <- function(stage, project_root, build_id, write, run_
       reviewed[[audience]]$steps <- lapply(guide$steps,function(step)
         project(list(step),intersect(c('heading','body','source','field','view','pair','action'),names(step)))[[1]])
     }
+    if(length(guides$checklist$requirements)) {
+      reviewed$checklist$requirements <- project(guides$checklist$requirements,c('left','right','dates','repeat','check'))
+    }
     reviewed$operator <- lapply(guides$operator[c('rstudio','terminal','preflight')], function(v) project(list(v),c('title','steps','command'),'steps')[[1]])
     guides <- reviewed
   }
@@ -113,7 +116,8 @@ atlas_write_reader_guides <- function(stage, project_root, build_id, write, run_
        nzchar(r$pair)!=nzchar(r$pair_label) || (nzchar(r$pair) && !r$pair %in% pair_ids))
       stop('Invalid walkthrough route reference',call.=FALSE)
   }
-  list(sources=project(display$sources,c('table','label')), field_tables=as.list(tables),
+  notes <- project(display$date_notes,c('table','field','label','note'))
+  list(date_notes=notes, sources=project(display$sources,c('table','label')), field_tables=as.list(tables),
        guide_titles=titles, guide_routes=routes)
 }
 

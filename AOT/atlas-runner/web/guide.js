@@ -26,10 +26,33 @@
     document.getElementById('task-content').innerHTML=(!ctx.directory&&reader.safeReturn(back)?link(back,'Back to selected item'):'')+
       '<nav class="topic-links" aria-label="Atlas guides">'+nav(['recipes','resources','definitions'])+'</nav>'+technical;
     function stepLink(step) {
+      if(step.view==='requirements')return '#required-pairs';
       if(step.field) return reader.fieldLink(step.source,step.field,here);
       if(step.pair) return address('resources',{pair:step.pair,from:here});
       if(step.view==='resource') return address('resources',{source:step.source,from:here});
       return reader.outputsPage+'?'+new URLSearchParams({view:step.view,source:step.source,from:here});
+    }
+    function requirements(rows) {
+      if(!rows?.length)return '';
+      const {resources=[],pairs=[],measured=[]}=window.ATLAS_RESOURCES?.data||{};
+      const side=id=>{
+        const item=resources.find(r=>r.id===id);
+        return item?link(address('resources',{resource:id,from:here}),item.label):esc(id);
+      };
+      return '<section id="required-pairs" tabindex="-1"><h2>Linkage evidence for this study</h2>'+
+        '<p>Ticks record your review only. They do not change the evidence below. Unknown overlap does not mean zero matches.</p>'+
+        '<ul class="requirement-list">'+rows.map(row=>{
+          const pair=pairs.find(r=>r.left===row.left&&r.right===row.right || r.left===row.right&&r.right===row.left);
+          const measurement=pair&&measured.find(m=>m.pair_id===pair.id);
+          const key=pair?.route_status==='reviewed_same_database'?'Shared person key documented.':
+            pair?.route_status==='requires_bridge'?'Validated bridge required.':'Person link unverified.';
+          const result=measurement?.status==='published'?
+            'People in both sources: '+esc(measurement.matched_people)+'. Cardinality: '+esc(measurement.cardinality)+'.':
+            (measurement?.status==='withheld_privacy'?'Measurement withheld. ':'')+'Overlap and repeat counts unknown.';
+          return '<li><h3>'+side(row.left)+' ↔ '+side(row.right)+'</h3><p><strong>'+key+'</strong> '+result+'</p>'+
+            '<p><b>Dates</b> · '+esc(row.dates)+'</p><p><b>Repeated events</b> · '+esc(row.repeat)+'</p>'+
+            '<p><b>Check</b> · '+esc(row.check)+'</p>'+(pair?link(address('resources',{pair:pair.id,from:here}),'Review pair evidence'):'')+'</li>';
+        }).join('')+'</ul></section>';
     }
     function searchForm(label,current,choices) {
       return '<form id="guide-filter" role="search"><label for="guide-query">'+esc(label)+'</label> <input type="search" id="guide-query" value="'+esc(current)+'"> <button>Search</button></form><p aria-live="polite">'+esc(choices)+'</p>';
@@ -137,9 +160,19 @@
             target.querySelectorAll('.guide-steps a').forEach((a,i)=>{
               a.href=stepLink(guide.steps[i]);
             });
+            const anchor=target.querySelector('a[href="#required-pairs"]');
+            if(anchor)anchor.onclick=e=>{
+              e.preventDefault();
+              const section=document.getElementById('required-pairs');
+              section.scrollIntoView();
+              section.focus({preventScroll:true});
+            };
+            const old=document.getElementById('required-pairs');
+            if(old)old.remove();
+            target.insertAdjacentHTML('beforeend',requirements(guide.requirements));
             const pending=boxes.filter(box=>!box.checked).length;
             const progress=document.getElementById('check-progress');
-            if(pending===0)progress.textContent='All items marked for this review. Confirm the study definition with your data manager.';
+            if(pending===0)progress.textContent='All items marked for this review. Evidence gaps remain independent of your ticks. Confirm the study definition with your data manager.';
             else if(pending===1)progress.textContent='One requirement still needs evidence. Review it before estimating the cohort.';
             else progress.textContent=pending+' requirements still need evidence. Review them before estimating the cohort.';
           };

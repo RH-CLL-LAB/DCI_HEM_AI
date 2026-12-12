@@ -20,6 +20,19 @@
     return (source, field) => index.get(JSON.stringify([source, field]));
   };
 
+  window.atlasSearchTerms = function (source, field, label, display, reviewed) {
+    const title=display?.sources?.find(s=>s.table===source)?.label;
+    const date=display?.date_notes?.find(r=>r.table===source && r.field===field);
+    return [source, field, label, title, date?.label, source+'.'+field, ...(reviewed?.terms||[])];
+  };
+
+  window.atlasBroaderSearches = function (query, find) {
+    const tokens=words(query);
+    if(tokens.length<2 || tokens.length>8)return [];
+    const phrases=[tokens.slice(1).join(' '),tokens.slice(0,-1).join(' ')];
+    return [...new Set(phrases)].filter(phrase=>find(phrase).length);
+  };
+
   window.createAtlasFieldMatcher = function (query) {
     const phrase = String(query ?? '').trim().toLowerCase();
     if (!phrase) return () => true;

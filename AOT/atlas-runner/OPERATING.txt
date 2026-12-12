@@ -53,6 +53,14 @@ files appears on the website. Supply only material approved for readers.
 
 An optional checklist in study-guides.json uses the same title, intro and
 steps as a walkthrough. Its checkboxes preserve progress in the local link.
+An optional requirements array on the checklist lists pairs for the study.
+Each object specifies left and right resource IDs, dates, repeat and check.
+These last three strings describe the observation window, repeated records
+and the outstanding decision. A step with view set to requirements jumps
+to this section. Only a screened measurement can establish overlap.
+The deployment explorer accepts a date_notes array in reader-display.json.
+Each entry names the table, field, label and note. Notes explain the event.
+They cannot select a date or establish source coverage.
 To extend definition search, add a synonyms array in reader-display.json.
 Each entry has table_name, source_column and a terms array of approved names.
 The deployment explorer also accepts search_routes entries with a terms

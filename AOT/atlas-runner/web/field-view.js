@@ -7,7 +7,7 @@
     const topics = document.getElementById('topic-tools');
     function refresh() {
       const {exactField, activeSearch, guide} = currentScope();
-      const compact = (exactField || guide) && narrow?.matches;
+      const compact = exactField || (guide && narrow?.matches);
       document.documentElement.dataset.fieldPage = String(exactField);
       document.documentElement.dataset.guidePage = String(!!guide);
       search.open = !compact || !!activeSearch;
@@ -83,7 +83,7 @@
         esc(resource.time_anchor)+'</p><details><summary>Source and limitations</summary><p>'+esc(resource.role)+' · '+esc(resource.derivation)+'</p></details>' :
         '<p>Confirm what one row represents, whether people repeat and which date to use.</p>';
       return '<article><h3>'+esc(label)+'</h3>'+info+'<p class="evidence-caption"><code>'+esc(name)+
-        '</code> · '+fieldCount(name)+' fields · '+esc(row.load_status || 'Unknown')+'</p>'+
+        '</code> · '+fieldCount(name)+' fields · Source load: '+esc(row.load_status || 'Unknown')+'</p>'+
         '<a href="'+esc(fieldsUrl(name))+'">Explore fields in '+esc(label)+'</a></article>';
     }).join('');
   }
@@ -110,5 +110,80 @@
     filter();
   }
 
-  window.AtlasFieldView = {bindTools, coverageHeadline, recording, copyPanel, enableCopy, sourceCards, catalogue};
+  function dateContext(display, dates, source, field) {
+    const notes=(display?.date_notes||[]).filter(n=>n.table===source);
+    const anchor=(dates||[]).find(d=>d.source===source)?.field;
+    const named=key=>notes.find(n=>n.field===key);
+    return {anchor, selected:named(field), notes, label:named(anchor)?.label};
+  }
+
+  function scopeNotice(info, start, esc, label) {
+    const origin=start?'<strong>Starting field</strong> '+(label?esc(label)+' · ':'')+esc(start)+'<br>':'';
+    const name=info.label?esc(info.label)+' · ':'';
+    const basis=info.anchor?name+'<code>'+esc(info.anchor)+'</code>':'No date identified';
+    const change=start && info.anchor && start!==info.anchor ?
+      '<p>The field changed. Year counts describe records by this date. They do not measure availability of the starting field or individual follow-up.</p>':'';
+    return '<aside class="interpretation">'+origin+'<strong>Date used for registry or source years</strong> '+basis+change+
+      '<p>A completed check or valid date format does not confirm the event meaning or the length of follow-up.</p></aside>';
+  }
+
+  function evidenceNote({source,heading,phase,identity,finding,breakdown,interpretation,timing,release,link}) {
+    return [source+' · '+heading,phase,finding,breakdown,interpretation,timing,
+      'Field · '+identity,'Release '+release,
+      'In the same release, open Clinical explorer and search for '+identity+'.',
+      'Open in this release · '+link].filter(Boolean).join('\n');
+  }
+
+  function referenceLabel(row) {
+    const specimen=[...new Set([row.system_spec,row.system || row.specimen].filter(Boolean))].join(' / ');
+    return [specimen, row.property, row.unit || row.unit_code, row.label_da, row.definition]
+      .filter(Boolean).join(' · ');
+  }
+
+  function numberCards(rows, totals, format, esc, link, label) {
+    const number=n=>Number.isSafeInteger(n)&&n>=0?n.toLocaleString('en-US'):'';
+    return rows.map(row=>{
+      const source=row.table_name, field=row.source_column;
+      const total=totals?.find(d=>d.source===source)?.records;
+      const n=row.n_available, pct=row.pct_available;
+      const aligned=number(n)&&number(total)&&total>0&&n<=total&&Number.isFinite(pct)&&
+        Math.abs(100*n/total-pct)<0.005;
+      const share=aligned && n<total && pct>=99.95?'>99.9':aligned && n>0 && pct<0.05?'<0.1':aligned?pct.toFixed(1):'';
+      const counts=aligned?number(n)+' of '+number(total)+' records ('+share+'%)':
+        (number(n)||'Count unavailable')+' · denominator unconfirmed';
+      const reason=row.numeric_privacy_status;
+      const stats=['mean','p25','median','p75'].filter(k=>row[k]!=null);
+      const note=reason&&reason!=='eligible_stored_summary'?format(reason,'numeric_privacy_status',row):
+        'No verified grouped statistics released here. Check the field outcome.';
+      const more=stats.length&&reason==='eligible_stored_summary'?
+        '<details><summary>Additional statistics</summary><p>'+[...new Set(stats.map(k=>format(row[k],k,row)))].map(esc).join(' · ')+'</p></details>':'';
+      return '<article class="number-card"><h3><a href="'+esc(link(source,field))+'">'+esc(label(source,field)||row.field||field)+'</a></h3>'+
+        '<code>'+esc(source+'.'+field)+'</code><p><strong>Recorded</strong> · '+esc(counts)+'</p>'+
+        '<p>Configured unit · <bdi>'+esc(row.unit||'Unknown')+'</bdi>. Verify the stored unit in the field outcome.</p>'+
+        '<p><strong>Clinical usability is unconfirmed.</strong> '+esc(note)+'</p>'+more+'</article>';
+    }).join('');
+  }
+
+  function evidenceTable(columns, rows, esc, format) {
+    const name=c=>esc(c.label||c.key);
+    return '<div class="table-scroll" tabindex="0" role="region" aria-label="Screened rows"><table><thead><tr>'+
+      columns.map(c=>'<th scope="col">'+name(c)+'</th>').join('')+'</tr></thead><tbody>'+
+      rows.map(row=>'<tr>'+columns.map(c=>'<td data-label="'+name(c)+'">'+esc(format(row[c.key],c.key,row))+'</td>').join('')+'</tr>').join('')+
+      '</tbody></table></div>';
+  }
+
+  function fieldPages(shards, source, fields, limit) {
+    const allowed=Array.isArray(fields)?new Set(fields):null;
+    const starts=[];
+    let total=0;
+    for(const shard of shards) {
+      if(!Array.isArray(shard.fields))return [];
+      const count=shard.fields.filter(([s,f])=>(!source||source===s)&&(!allowed||allowed.has(f))).length;
+      for(let i=0;i<count;i+=limit)starts.push(total+i);
+      total+=count;
+    }
+    return starts;
+  }
+
+  window.AtlasFieldView = {dateContext,scopeNotice,evidenceNote,referenceLabel,numberCards,evidenceTable,fieldPages,bindTools, coverageHeadline, recording, copyPanel, enableCopy, sourceCards, catalogue};
 })(window);
