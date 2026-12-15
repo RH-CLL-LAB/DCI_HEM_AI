@@ -12,6 +12,7 @@ relationship_read_config <- function(root,config_directory=file.path(root,'confi
   valid_pair <- function(p) p$left %in% ids && p$right %in% ids && p$left!=p$right &&
     p$route_status %in% c('reviewed_same_database','requires_bridge','needs_review')
   if (map$version!=1 || bindings$version!=1 || anyDuplicated(ids) || anyDuplicated(pairs) ||
+      anyNA(pairs) || any(!grepl('^[[:alnum:]][[:alnum:]_.-]{0,127}$',pairs)) ||
       anyDuplicated(bound) || !all(bound %in% pairs) || !all(vapply(map$pairs,valid_pair,logical(1)))) {
     stop('Invalid relationship resource configuration',call.=FALSE)
   }
@@ -32,18 +33,18 @@ relationship_read_config <- function(root,config_directory=file.path(root,'confi
   list(map=map,bindings=setNames(bindings$pairs,bound),hash=paste(hash(path),binding_hash,sep='.'))
 }
 
-relationship_terminal_status <- function() {
-  c('needs_review','requires_bridge','source_unavailable','binding_mismatch','incomplete_keys',
-    'query_failed','budget_skipped','invalid_evidence')
-}
-
-relationship_receipt_path <- function(run_dir) {
+relationship_receipt_path <- function(run_dir,filename='relationship_evidence.csv') {
+  if (!is.character(filename) || length(filename)!=1L ||
+      !filename %in% c('relationship_evidence.csv','relationship-support.csv'))
+    stop('Invalid relationship receipt name',call.=FALSE)
   if (length(run_dir)!=1L || is.na(run_dir) || !nzchar(run_dir)) return('')
   root <- normalizePath(run_dir,winslash='/',mustWork=TRUE)
   directory <- file.path(root,'logs')
-  if (dir.exists(directory)) directory <- normalizePath(directory,winslash='/',mustWork=TRUE)
-  receipt <- file.path(directory,'relationship_evidence.csv')
-  if (file.exists(receipt)) receipt <- normalizePath(receipt,winslash='/',mustWork=TRUE)
+  if (dir.exists(directory) && !identical(directory,normalizePath(directory,winslash='/',mustWork=TRUE)))
+    stop('Relationship receipt directory must belong to selected run',call.=FALSE)
+  receipt <- file.path(directory,filename)
+  if (file.exists(receipt) && !identical(receipt,normalizePath(receipt,winslash='/',mustWork=TRUE)))
+    stop('Relationship receipt cannot use an alias',call.=FALSE)
   if (!startsWith(receipt,paste0(root,'/'))) stop('Relationship receipt outside selected run',call.=FALSE)
   receipt
 }
@@ -81,7 +82,8 @@ relationship_measure <- function(pair,binding,resolution,adapter,deadline,build_
   quote <- function(value) as.character(DBI::dbQuoteString(conn,value))
   constraint <- function(side) paste0('(table_schema=',quote(side$schema),' AND table_name=',quote(side$table),
     ' AND column_name=',quote(side$key),' AND data_type=',quote(side$type),')')
-  schema <- probe(paste('SELECT COUNT(*) AS n FROM information_schema.columns WHERE',constraint(a),'OR',constraint(b)))
+  schema <- probe(paste('SELECT COUNT(*) AS n FROM information_schema.columns WHERE current_database() =',
+                        quote(a$database),'AND (',constraint(a),'OR',constraint(b),')'))
   if (!identical(schema$status,'ok')) return(failed(schema))
   if (!is.data.frame(schema$groups) || !identical(names(schema$groups),'n') ||
       !identical(as.numeric(schema$groups$n),2)) return(stop_with('binding_mismatch'))
@@ -97,10 +99,15 @@ atlas_collect_relationships <- function(project_root,run_dir,run_id,resolution,a
   cfg <- relationship_read_config(project_root,config_directory)
   if (is.null(cfg) || !length(cfg$map$pairs)) return(invisible(NULL))
   deadline <- proc.time()[['elapsed']] + 60
+  support <- list()
   rows <- lapply(cfg$map$pairs,function(pair) {
     result <- tryCatch(relationship_measure(pair,cfg$bindings[[pair$id]],resolution,adapter,deadline,
                                             relationship_sql,relationship_groups,lookup_key,query),
-                       error=function(e) list(status='query_failed',cells=NULL))
+                       error=function(e) {
+                         if (inherits(e,'atlas_snapshot_error')) stop(e)
+                         list(status='query_failed',cells=NULL)
+                       })
+    support[[length(support)+1L]] <<- relationship_support(pair$id,result,k)
     row <- data.frame(run_id=run_id,pair_id=pair$id,policy_hash=cfg$hash,
                       minimum_cell_count=k,status=result$status,stringsAsFactors=FALSE)
     for (field in relationship_cells())
@@ -109,6 +116,9 @@ atlas_collect_relationships <- function(project_root,run_dir,run_id,resolution,a
   })
   path <- relationship_receipt_path(run_dir)
   utils::write.csv(do.call(rbind,rows),path,row.names=FALSE,na='',fileEncoding='UTF-8')
+  metrics <- data.frame(run_id=run_id,policy_hash=cfg$hash,minimum_cell_count=k,do.call(rbind,support))
+  utils::write.csv(metrics,relationship_receipt_path(run_dir,'relationship-support.csv'),
+                   row.names=FALSE,na='',fileEncoding='UTF-8')
   invisible(path)
 }
 

@@ -1,0 +1,165 @@
+Offline screened evidence reader
+===============================
+
+This package builds an unhosted, read-only reader from one approved screened
+return. Run commands from the directory containing screened/, tests/ and web/.
+Python 3.10 or later is sufficient. No database, package download, server or
+live connection is needed. Use a fresh local output directory outside version
+control. Keep all real inputs, generated readers, profiles, notes, reports,
+browser state and test results private.
+
+Try the fictional example
+-------------------------
+
+Choose a new directory under an existing local folder. For example, from a
+software copy in a temporary working folder, run
+
+    python -B tests/test_build.py --example ../reader-example
+
+The generator creates demo.zip and settings.json containing entirely invented
+evidence and prints the exact builder command with their SHA-256 digests.
+Run that command in the same software directory. Open reader/explore.html
+directly from disk. Keep its sibling files and folders together. Open the
+featured marker, compare the two source names, inspect a registry field, then
+open the example study. No archive HTML or JavaScript is used.
+
+The sample deliberately includes two source names that differ only by case,
+an accented column, a partial result assessment, a frequency group, a linked
+population, a registry encoding, a year with counts withheld and a published
+all-time overlap. It has no vital measurement source. The ZIP also contains
+an unused executable canary which must be absent in the output.
+
+Build from approved external inputs
+-----------------------------------
+
+Obtain both lowercase SHA-256 digests independently from the authorised
+review process. A matching digest checks bytes. It cannot establish the
+origin, clinical interpretation or disclosure approval. Never trust a pin
+or a command supplied by an evidence archive. The example's locally computed
+pins are for fictional tests only.
+
+The command below is a pattern. Replace the three paths and both digest
+placeholders with the approved values. Use a local disk and a new destination
+whose parent already exists. The builder will refuse to replace a reader.
+
+    python -B -m screened.build approved.zip settings.json new-reader --input-sha256 ZIP_SHA256 --config-sha256 CONFIG_SHA256
+
+The CLI verifies the entire ZIP digest and member list, then reads only the
+public manifest and named evidence CSV and JSON files. It checks each selected
+asset against the manifest and validates the data contracts, exact identities,
+release states, counts and label vocabulary before projection. It uses only
+the trusted web/ templates shipped with this source. Historical executable
+wrappers, profiles and private run files play no role. A historical reader
+requiring different contracts needs its own matching trusted renderer.
+
+The supported input has a root public-manifest.json, atlas-evidence-v1 and
+atlas-return-v1 contracts in downloads/, and all CSV headers enumerated by
+SCHEMAS in screened/validate.py. Empty optional tables need their headers.
+Only the unit-unverified profile is supported. A measurement band release
+requires an independently reviewed adapter. A malformed contract, unexpected
+binding, mixed version, unresolved data integrity error or oversize opening
+page stops the build. The opening limit is 524,288 bytes without cache or
+compression credit. Large individual parts have a separate limit.
+
+The builder assembles the document from a fixed security header and a
+layout fragment. It bundles the base and media styles and installs the
+reader module. Each input component has its own source digest. The web/
+directory contains no built reader, index, downloads or configuration.
+
+The output includes explore.html, local scripts and styles, validated
+downloads, version-bound data parts, a catalogue, help files, and a new
+reader-manifest.json. The original manifest is never rewritten. The printed
+reader manifest digest belongs in the private review record. Check the
+complete output after moving it, replacing READER_SHA256 with that digest.
+
+    python -B -m screened.package new-reader --pin READER_SHA256
+
+To compare file identities across two intact outputs without differencing
+cell values, use
+
+    python -B -m screened.package new-reader --against prior-reader
+
+A successful build is a candidate for clinical and disclosure review.
+Reproduce it twice from unchanged inputs, compare the manifest digests, and
+test local routes before promotion. On failure retain the last approved
+reader unless disclosure restrictions have changed.
+
+External settings contract
+--------------------------
+
+Use the generated example settings.json as a worked shape. Supply a separate
+reviewed UTF-8 JSON object, never code. Its content must be suitable for the
+reader. Do not include secrets, raw records, free-text clinical notes, URLs,
+connection details, paths, or unsupported mappings. Unknown keys fail closed.
+
+Required top-level properties
+
+  version         Integer 1.
+  run_id          Exact approved public manifest run identifier.
+  build_id        Exact approved public manifest build identifier.
+  profile         Display settings described below.
+  vocabulary      Object with seven required arrays of approved strings.
+
+The vocabulary keys are descriptor, specimen, result_type, test_name,
+observed_unit, encoding and category. Use descriptor for approved non-reference
+measurements. Reference test identities come from the screened dictionary.
+Use encoding for finite representation classes and category for approved
+registry category spellings. Keep empty arrays when appropriate. The lists
+restrict allowable syntax only. They do not prove a clinical interpretation.
+Never learn the approved vocabulary automatically from an unverified input.
+
+Required profile properties
+
+  title           Plain reader title.
+  release         Plain release label.
+  revision        Reviewed reader version.
+  threshold       Positive integer for prioritising unrecognised values.
+                  This is separate from the immutable privacy thresholds.
+
+Optional profile properties
+
+  home            Defaults to explore.html. May include a local section
+                  fragment such as explore.html#sources.
+  dictionary      Omit or leave empty. The standalone reader cannot link
+                  to a historical executable directory.
+  laboratories    Exact list of laboratory sources in the operations file.
+  vitalSource     Exact vital source, if present. At most one is supported.
+                  Both measurement settings default to the verified inventory.
+  labels          Map released descriptors to approved display names.
+  aliases         Map released descriptors to short search text.
+  sourceNotes     Map logical source names to approved caveats.
+  timeExamples    Array of source names for date shortcuts.
+  keyCases        Array of [display label, exact source name] pairs.
+  featured        Array of [label, route, arguments] triples. Use an empty
+                  object for a top-level section. Detail routes accept
+                  source, time or checks with source, field with source and
+                  field, test with code, check with id, links with pair or
+                  studies with study. See the example for exact syntax.
+
+Optional top-level properties
+
+  synonyms        Array of objects containing source, field and terms.
+                  Use one array of approved search terms per exact identity.
+  help            Object with manual and onboarding plain-text strings.
+                  Blank lines separate sections. Both have built-in defaults.
+  guides          Array of worked designs. Each entry supplies key, title,
+                  question and steps. Keys use lowercase letters, digits and
+                  hyphens. Steps contain heading, body, citations as an array
+                  of plain-text references, and links as an array of objects.
+                  Every link has a label and one destination, either pair,
+                  descriptor, source, or source with field. Links must resolve
+                  in this screened return. Review all claims and citations
+                  independently before using them.
+
+Checks for maintainers
+----------------------
+
+Run only the synthetic fixtures in the reusable software tree.
+
+    python -B -m unittest discover -s tests -p "test_*.py" -v
+
+To include the browser smoke check set READER_TEST_CHROME to the trusted
+local Chrome executable path before running the suite. This check uses
+temporary isolated profiles and opens the synthetic output from disk. It
+does not exercise any real input. Without the variable that one browser
+test is skipped. No real data may be used for CI, screenshots or test logs.

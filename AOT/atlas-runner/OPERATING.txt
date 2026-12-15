@@ -97,3 +97,18 @@ add --rebuild LOCAL_RUN_DIRECTORY. Use --rscript PATH when Rscript is outside
 the search path. The profile supplies the project layout, local definitions and
 deployment-specific adapters. Assembly verifies the hash of each restored file
 before making the project available.
+
+Screened evidence and local review
+
+The reader/ directory contains a separate Python 3.10+ offline reader
+for verified screened returns. From that directory see READER.txt for
+the contract, a complete fictional example and the validation tests.
+The field directory from build.R alone is not a screened return.
+
+See ENGINE-NOTES.txt for optional read-only probes, internal review,
+hold handling and the synthetic R and SQL tests. Follow release/OPERATING.txt
+within reader/ for source audits and evaluation/OPERATING.txt for the
+fictional exercises and independent review forms. Default to synthetic
+tests only. Keep real inputs, deployments, generated outputs and approvals
+outside this checkout. Use a matching original engine for any historical
+profile with byte offsets. Never rewrite offsets or bypass a checksum.

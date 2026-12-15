@@ -1,7 +1,8 @@
 atlas_recovery_instructions <- function(stage) {
   if(stage %in% c('startup','preflight')) return('Restore required runtime resources and dependencies; choose a writable output directory, then rerun the source entrypoint.')
   if(stage=='collection') return('Review retained source, access and memory diagnostics; correct access or resource limits, then rerun collection.')
-  'Keep the run outputs and logs. Correct the failing build resource, then rebuild offline with scripts/rebuild_atlas_from_outputs.R using the existing run directory; recollect only if inputs are incomplete.'
+  if(stage=='release_review') return('Retain the complete run in its private location. Resolve the hold before creating a release.')
+  'Retain the inputs and logs. Resolve the failed check before rebuilding in a new directory.'
 }
 
 atlas_lifecycle_atomic_write <- function(path,writer) {
@@ -60,12 +61,14 @@ atlas_lifecycle_stage <- function(state,stage,previous_status='complete') {
 
 atlas_lifecycle_fail <- function(state,error=NULL) {
   state$status <- 'failed'
-  state$error_code <- if(inherits(error,c('atlas_preflight_error','atlas_publication_error'))) error$code else 'unexpected_stage_error'
-  state$error_resource <- if(inherits(error,c('atlas_preflight_error','atlas_publication_error'))) error$resource else ''
+  known <- inherits(error,c('atlas_preflight_error','atlas_publication_error','atlas_integrity_error'))
+  safe_field <- function(value,pattern) known && is.character(value) && length(value)==1L &&
+    !is.na(value) && grepl(pattern,value)
+  state$error_code <- if(safe_field(error$code,'^[a-z][a-z0-9_]{0,62}$')) error$code else 'unexpected_stage_error'
+  state$error_resource <- if(safe_field(error$resource,'^[A-Za-z0-9_-]+[.](csv|json|tsv|txt)$')) error$resource else ''
   state$error <- paste0('Atlas ',state$stage,' failed: ',state$error_code,
     if(nzchar(state$error_resource))paste0(' (',state$error_resource,')') else '',
-    '. Raw argument details withheld. Recovery status includes the safe cause and stage.',
-    if(!is.null(error$breadcrumbs))paste0(' Functions/classes: ',error$breadcrumbs)else '')
+    '. Raw argument details withheld. Recovery status includes the safe cause and stage.')
   if(state$stage %in% names(state$outcomes)) state$outcomes[[state$stage]] <- 'failed'
   diagnostics <- atlas_lifecycle_event(state,'error',state$error)
   structure(list(message=paste0(state$error,' Diagnostics written to: ',diagnostics),call=NULL,
@@ -77,18 +80,37 @@ atlas_preflight_check <- function(code,resource,expr) {
     code=code,resource=resource),class=c('atlas_preflight_error','error','condition'))))
 }
 
-atlas_execute_stages <- function(state, preflight, readiness, collect, preflight_only=FALSE) {
+atlas_execute_stages <- function(state, preflight, readiness, collect, preflight_only=FALSE, review=NULL) {
   tryCatch({
     map_path <- preflight()
     state$log_dirs <- c(state$log_dirs,file.path(state$run_dir,'logs'))
-    if(preflight_only) {
+    if(preflight_only || !is.null(review)) {
       readiness_result <- readiness(map_path)
-      state$status<-'partial';state$stage<-'preflight_finished'
-      atlas_lifecycle_event(state,'info','Preflight finished; collection and publication were not started')
-      return(invisible(c(list(preflight_only=TRUE,run_dir=state$run_dir,phase_outcomes=state$outcomes,overall_status='preflight_only',build_status=atlas_lifecycle_save(state)),readiness_result)))
+      if(preflight_only || !isTRUE(readiness_result$ready) || !isTRUE(review(readiness_result))) {
+        state$status <- 'partial'
+        state$stage <- 'preflight_finished'
+        atlas_lifecycle_event(state,'info','Preflight finished. Collection and publication were not started.')
+        return(invisible(c(list(preflight_only=TRUE,run_dir=state$run_dir,phase_outcomes=state$outcomes,
+          overall_status='preflight_only',build_status=atlas_lifecycle_save(state)),readiness_result)))
+      }
+      atlas_lifecycle_event(state,'info','Operator confirmed collection after local review')
     }
     atlas_lifecycle_stage(state,'collection')
     result <- collect()
+    if(isTRUE(result$release_held)) {
+      state$status <- 'held'
+      state$stage <- 'release_review'
+      state$error_code <- 'release_held'
+      state$error_resource <- ''
+      state$error <- 'Release held. Review the private evidence before continuing.'
+      state$outcomes[['collection']] <- 'partial'
+      state$outcomes[['interpretation']] <- 'partial'
+      state$outcomes[c('website','packaging')] <- 'held'
+      result$build_status <- atlas_lifecycle_event(state,'warning',state$error)
+      result$phase_outcomes <- state$outcomes
+      result$overall_status <- 'held'
+      return(invisible(result))
+    }
     state$outcomes[['website']] <- 'complete'
     values <- setNames(result$completion$summary$value,result$completion$summary$metric)
     state$outcomes[['collection']] <- values[['collection_status']]

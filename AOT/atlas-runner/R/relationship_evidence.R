@@ -1,3 +1,8 @@
+relationship_terminal_status <- function() {
+  c('needs_review','requires_bridge','source_unavailable','binding_mismatch','incomplete_keys',
+    'query_failed','budget_skipped','invalid_evidence')
+}
+
 # The eight cells partition distinct nonmissing keys by side and multiplicity.
 # Even a qualitative multiplicity label can disclose a small repeated group.
 relationship_cells <- function() {
@@ -26,6 +31,32 @@ relationship_release <- function(pair_id,cells,k) {
     if (cells[['left_repeated_match']]>0) 'many_to_one' else
     if (cells[['right_repeated_match']]>0) 'one_to_many' else 'one_to_one'
   relationship_outcome(pair_id,'published',cardinality,left,right,matched)
+}
+
+# Derived private review metrics use the same all-or-nothing disclosure test
+# as the public reader. An unsuccessful check never yields a rate or a zero.
+relationship_support <- function(pair_id,result,k) {
+  release <- if (identical(result$status,'complete')) relationship_release(pair_id,result$cells,k) else
+    if (is.character(result$status) && length(result$status)==1L && result$status %in% relationship_terminal_status())
+      relationship_outcome(pair_id,result$status) else relationship_outcome(pair_id,'invalid_evidence')
+  fields <- c('left_people','right_people','matched_people','left_unmatched','right_unmatched',
+              'left_repeated_people','right_repeated_people','matched_left_fraction','matched_right_fraction')
+  out <- data.frame(pair_id=pair_id,status=release$status,cardinality=NA_character_)
+  for (field in fields) out[[field]] <- NA_real_
+  out$time_status <- 'not_measured_source_wide_only'
+  if (!identical(release$status,'published')) return(out)
+  cells <- result$cells
+  out$cardinality <- release$cardinality
+  out$left_people <- release$left_people
+  out$right_people <- release$right_people
+  out$matched_people <- release$matched_people
+  out$left_unmatched <- sum(cells[c('left_one','left_repeated')])
+  out$right_unmatched <- sum(cells[c('right_one','right_repeated')])
+  out$left_repeated_people <- sum(cells[c('left_repeated','left_repeated_match','both_repeated')])
+  out$right_repeated_people <- sum(cells[c('right_repeated','right_repeated_match','both_repeated')])
+  out$matched_left_fraction <- release$matched_people / release$left_people
+  out$matched_right_fraction <- release$matched_people / release$right_people
+  out
 }
 
 # Each grouped table contributes one row per key before the two sides meet.

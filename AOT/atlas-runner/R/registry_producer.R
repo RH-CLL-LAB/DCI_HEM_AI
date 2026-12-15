@@ -29,11 +29,12 @@ registry_v2_canonical_token <- function(v,s) {
     out[hit]<-m$canonical_token
   };out
 }
-registry_v2_group_data <- function(data,key,s) {
+registry_v2_group_data <- function(data,key,s,missing_tokens=character()) {
   pid<-registry_summary_input_text(data[[key]])
   if(any(is.na(pid)|trimws(pid)==''))return(data.frame(status='key_missing',value='',n=1))
   raw<-registry_summary_input_text(data[[s$source_column]])
   raw_tokens<-raw # Private input lineage; never overwritten with display labels.
+  if (length(missing_tokens)) raw[raw %in% missing_tokens] <- NA_character_
   raw[is.na(raw)|grepl('^[ \t\r\n]*$',raw)]<-NA_character_
   canonical_tokens<-if(s$kind=='numeric')trimws(raw,whitespace='[ \t\r\n]') else registry_v2_canonical_token(raw,s)
   allowed<-vapply(s$codes,function(c)c$code,character(1));values<-numeric()
@@ -70,8 +71,10 @@ registry_v2_group_data <- function(data,key,s) {
 # Private, bounded evidence: one row per reviewed field, fixed resolution classes.
 # Never retain group values (including reviewed codes/bands), raw tokens or keys.
 empty_registry_interpretation_diagnostics <- function() {
-  cols<-c(atlas_registry_privacy_metadata,'policy_checksum','mapping_status','collection_status','encoding_basis','count_basis',registry_v2_counts)
-  as.data.frame(setNames(lapply(cols,function(n)if(n %in% registry_v2_counts)numeric() else character()),cols),stringsAsFactors=FALSE)
+  prospective <- paste0('sentinel_check_',registry_v2_counts)
+  cols<-c(atlas_registry_privacy_metadata,'policy_checksum','mapping_status','collection_status','encoding_basis','count_basis',
+          registry_v2_counts,'missing_review_checksum','sentinel_check_status',prospective)
+  as.data.frame(setNames(lapply(cols,function(n)if(n %in% c(registry_v2_counts,prospective))numeric() else character()),cols),stringsAsFactors=FALSE)
 }
 registry_v2_diagnostic <- function(s,row,groups=NULL) {
   d<-s[c(atlas_registry_privacy_metadata,'policy_checksum','mapping_status')]
@@ -88,7 +91,66 @@ registry_v2_diagnostic <- function(s,row,groups=NULL) {
       if(sum(parts)<=9007199254740991)d[registry_v2_counts]<-as.list(c(sum(parts),unname(parts)))
     }
   }
+  d$missing_review_checksum <- if (is.null(s$missing_review)) '' else s$missing_review$checksum
+  d$sentinel_check_status <- if (is.null(s$missing_review)) 'no_verified_rule' else 'not_checked'
+  d[paste0('sentinel_check_',registry_v2_counts)] <- as.list(rep(NA_real_,length(registry_v2_counts)))
   as.data.frame(d,stringsAsFactors=FALSE)
+}
+
+# Accept exact externally reviewed field bindings only. A review is an
+# opt-in diagnostic for the caller and does not change the release policy.
+registry_bind_reviews <- function(specs,review) {
+  if (is.null(review)) return(specs)
+  reject <- function() stop("Invalid private missing-value review",call.=FALSE)
+  if (!is.list(review) || !identical(sort(names(review)),c("receive","rules")) ||
+      !is.function(review$receive) || !is.list(review$rules) || !length(review$rules) ||
+      length(review$rules)>length(specs)) reject()
+  keys <- c("table_name","source_column","reviewed","tokens","checksum","query_limit")
+  for (rule in review$rules) {
+    if (!is.list(rule) || !identical(sort(names(rule)),sort(keys)) || !isTRUE(rule$reviewed) ||
+        !is.character(rule$tokens) || !length(rule$tokens) || length(rule$tokens)>32L ||
+        !is.null(names(rule$tokens)) || anyNA(rule$tokens) || anyDuplicated(rule$tokens) ||
+        any(!nzchar(trimws(rule$tokens)) | nchar(rule$tokens)>128L) ||
+        !is.character(rule$checksum) || length(rule$checksum)!=1L ||
+        !grepl("^[0-9a-f]{64}$",rule$checksum) ||
+        !is.numeric(rule$query_limit) || length(rule$query_limit)!=1L ||
+        !is.finite(rule$query_limit) || rule$query_limit<1 || rule$query_limit>15) reject()
+    idx <- which(vapply(specs,function(s) identical(s$table_name,rule$table_name) &&
+      identical(s$source_column,rule$source_column),logical(1)))
+    if (length(idx)!=1L || !is.null(specs[[idx]]$missing_review)) reject()
+    specs[[idx]]$missing_review <- rule
+  }
+  specs
+}
+
+# The secondary calculation is private. It must not supply a replacement row
+# to the release validator or change the denominator of the primary run.
+registry_sentinel_diagnostic <- function(d,s,row,probe) {
+  d[paste0('sentinel_check_',registry_v2_counts)] <- as.list(rep(NA_real_,length(registry_v2_counts)))
+  if (is.null(s$missing_review) || !is.finite(d$denominator_n)) return(d)
+  result <- tryCatch(probe(),error=function(e) {
+    if (inherits(e,'atlas_snapshot_error')) stop(e)
+    list(status='query_failed')
+  })
+  if (!is.list(result)) {
+    d$sentinel_check_status <- 'invalid_contract'
+    return(d)
+  }
+  if (!identical(result$status,'ok')) {
+    d$sentinel_check_status <- if (identical(result$status,'resource_limit')) 'resource_limit' else 'query_failed'
+    return(d)
+  }
+  g <- result$groups
+  prospective <- registry_v2_diagnostic(s,row,g)
+  if (!is.finite(prospective$denominator_n)) {
+    d$sentinel_check_status <- if (is.data.frame(g) && any(g$status=='key_missing',na.rm=TRUE)) 'missing_person_key' else 'invalid_contract'
+  } else if (prospective$denominator_n!=d$denominator_n) {
+    d$sentinel_check_status <- 'denominator_changed'
+  } else {
+    d$sentinel_check_status <- registry_v2_completed_status(unlist(prospective[registry_v2_counts[-1]],use.names=FALSE))
+    d[paste0('sentinel_check_',registry_v2_counts)] <- prospective[registry_v2_counts]
+  }
+  d
 }
 registry_v2_with_diagnostics <- function(rows,diagnostics,project_root,k) {
   out<-registry_summary_final_guard(registry_v2_frame(rows),project_root,k)
@@ -114,7 +176,7 @@ registry_summary_from_groups <- function(spec,groups,k) {
   }
   registry_v2_frame(list(registry_v2_from_groups(spec,groups,k)))
 }
-registry_summary_sql <- function(conn,table_ref,key,spec,dialect,cap) {
+registry_summary_sql <- function(conn,table_ref,key,spec,dialect,cap,missing_tokens=character()) {
   s<-spec
   if(is.null(s$policy_checksum)) {
     found<-Filter(function(s)s$table_name==spec$table_name&&s$source_column==spec$source_column,registry_v2_fields('.'));if(length(found))s<-found[[1]]
@@ -123,7 +185,8 @@ registry_summary_sql <- function(conn,table_ref,key,spec,dialect,cap) {
   trim<-function(x)if(dialect=='postgres')paste0('btrim(',x,", E' \\t\\r\\n')") else paste0('trim(',x,", char(9)||char(10)||char(13)||' ')")
   raw<-paste0('CAST(',q(s$source_column),' AS TEXT)')
   if(s$kind=='numeric'&&dialect=='sqlite')raw<-paste0("CASE WHEN typeof(",q(s$source_column),")='real' THEN printf('%!.17g',",q(s$source_column),') ELSE ',raw,' END')
-  value<-paste0('CASE WHEN NULLIF(',trim(raw),",'') IS NULL THEN NULL ELSE ",if(s$kind=='numeric')trim(raw) else raw,' END')
+  missing <- if (length(missing_tokens)) paste0(' OR ',raw,' IN (',paste(vapply(missing_tokens,lit,character(1)),collapse=','),')') else ''
+  value<-paste0('CASE WHEN NULLIF(',trim(raw),",'') IS NULL",missing," THEN NULL ELSE ",if(s$kind=='numeric')trim(raw) else raw,' END')
   canonical<-'v'
   if(length(s$mappings))canonical<-paste0('CASE ',paste(vapply(s$mappings,function(m)paste0('WHEN ',if(m$normalisation=='exact')'v' else if(dialect=='postgres')"translate(trim(v),'abcdefghijklmnopqrstuvwxyz','ABCDEFGHIJKLMNOPQRSTUVWXYZ')" else 'upper(trim(v))',' = ',lit(if(m$normalisation=='exact')m$raw_token else toupper(trimws(m$raw_token,whitespace='[ ]'))),' THEN ',lit(m$canonical_token)),character(1)),collapse=' '),' ELSE v END')
   pid<-paste0('CASE WHEN NULLIF(',trim(paste0('CAST(',q(key),' AS TEXT)')) ,",'') IS NULL THEN NULL ELSE CAST(",q(key),' AS TEXT) END')

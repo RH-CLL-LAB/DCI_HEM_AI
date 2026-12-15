@@ -1,0 +1,4 @@
+@media(max-width:680px){nav{gap:0 1rem}nav a{font-size:.87rem;padding:.38rem 0}.mast{gap:.4rem;padding:.8rem 0}.mast .brand{font-size:1.05rem}#release{order:3;flex:0 0 100%}
+main.wrap{padding-top:1.25rem}.panel,.hero,.row{padding:.98rem}.toolbar label{flex:1 1 100%}td,th{padding:.52rem}.metrics{gap:.75rem}.metric{min-width:112px}
+table{font-size:.87rem}.scroll:after{content:"";display:block;width:1px;height:1px}}
+@media print{body{background:white}header,button,.toolbar,.pager,.skip{display:none}.panel{break-inside:avoid}.scroll{overflow:visible}th,td{min-width:0}.wrap{width:100%}details>*{display:block}}

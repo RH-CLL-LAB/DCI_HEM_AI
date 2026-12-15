@@ -12,16 +12,18 @@
   script <- if (length(origins)) tail(origins, 1) else sub("^--file=", "", flag[1])
   dirname(normalizePath(script, winslash="/", mustWork=TRUE))
 })
-for (.module in c("io", "source_map", "database", "paths", "package", "transport", "reader_guides")) {
+for (.module in c("io", "source_map", "database", "registry_groups", "paths", "package", "transport", "reader_guides")) {
   source(file.path(.atlas_engine, "R", paste0(.module, ".R")), local=TRUE, encoding="UTF-8")
 }
 
-build_atlas <- function(config_directory, output_directory, connection=NULL) {
+build_atlas <- function(config_directory, output_directory, connection=NULL, registry_review=NULL) {
   fail <- function(message) stop(message, call.=FALSE)
   if (!file.exists(file.path(config_directory, "atlas.json"))) {
     fail("Missing local configuration: supply a directory containing atlas.json")
   }
   config <- jsonlite::fromJSON(file.path(config_directory, "atlas.json"), simplifyVector=FALSE)
+  if (!is.null(registry_review) && is.null(config$registry))
+    fail("A private missing-value review requires an explicit registry configuration")
   scalar_text <- function(v) is.character(v) && length(v)==1L && !is.na(v) && nzchar(v)
   k <- config$minimum_cell_count
   if (!identical(config$version, 1L) || !scalar_text(config$title) || !scalar_text(config$source_map) ||
@@ -66,10 +68,10 @@ build_atlas <- function(config_directory, output_directory, connection=NULL) {
       schema <- dbi_table_schema(connections, "default", row$schema, row$table)
       if (!all(fields %in% schema$column_name)) fail("Database schema differs from approved fields")
       ref <- dbi_table_ref(connection, row$schema, row$table)
-      n <- dbi_table_row_count(connections, "default", row$schema, row$table)
+      n <- dbi_table_row_count(connections, "default", row$schema, row$table, in_snapshot=TRUE)
       types <- schema$data_type[match(fields, schema$column_name)]
       missing <- vapply(fields, function(field) {
-        counts <- dbi_column_counts(connection, ref, DBI::dbQuoteIdentifier(connection, field), FALSE)
+        counts <- dbi_column_counts(connection, ref, DBI::dbQuoteIdentifier(connection, field), FALSE, in_snapshot=TRUE)
         if (n==0) 0 else as.numeric(counts$n_missing[[1]])
       }, numeric(1))
     }
@@ -85,7 +87,7 @@ build_atlas <- function(config_directory, output_directory, connection=NULL) {
     if(!scalar_text(config$guide_directory))fail("Invalid guide directory")
     references <- atlas_confined_path(config_directory,config$guide_directory)
     if(!dir.exists(references))fail("Guide directory is missing")
-    for(module in c("relationship_adapter","registry_groups","relationship_evidence","configured_pairs"))
+    for(module in c("relationship_adapter","relationship_evidence","configured_pairs"))
       source(file.path(.atlas_engine,"R",paste0(module,".R")),local=environment(),encoding="UTF-8")
     private_run <- tempfile("relationship-run-")
     if(!dir.create(private_run)||!dir.create(file.path(private_run,"logs")))fail("Cannot stage relationship evidence")
@@ -93,12 +95,12 @@ build_atlas <- function(config_directory, output_directory, connection=NULL) {
     receipt_id <- basename(private_run)
   }
   if(!is.null(config$registry))
-    for(module in c("registry_groups","registry_contract","registry_producer","registry_privacy","configured_registry"))
+    for(module in c("registry_contract","registry_producer","registry_privacy","configured_registry"))
       source(file.path(.atlas_engine,"R",paste0(module,".R")),local=environment(),encoding="UTF-8")
   collect_all <- function() {
     records <- do.call(rbind, lapply(seq_len(nrow(map)), collect))
     registry <- if(!is.null(config$registry))
-      atlas_collect_configured_registry(config_directory,config$registry,map,connection,k,config$fields)
+      atlas_collect_configured_registry(config_directory,config$registry,map,connection,k,config$fields,registry_review)
     if(!is.null(references))
       atlas_collect_configured_pairs(.atlas_engine,references,private_run,receipt_id,map,connection,k,in_snapshot=TRUE)
     list(records=records,registry=registry)

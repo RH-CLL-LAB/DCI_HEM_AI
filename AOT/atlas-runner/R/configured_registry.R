@@ -1,10 +1,10 @@
 # Dataset callers hold the same read-only snapshot as the rest of the build.
-atlas_registry_query_groups <- function(connection, reference, key, spec) {
-  sql <- registry_summary_sql(connection,reference,key,spec,"postgres",5000L)
-  atlas_bounded_snapshot_query(connection,sql,15)
+atlas_registry_query_groups <- function(connection, reference, key, spec, tokens=character(), seconds=15) {
+  sql <- registry_summary_sql(connection,reference,key,spec,"postgres",5000L,tokens)
+  atlas_bounded_snapshot_query(connection,sql,seconds)
 }
 
-atlas_collect_configured_registry <- function(config_directory,registry,map,connection,k,approved_fields) {
+atlas_collect_configured_registry <- function(config_directory,registry,map,connection,k,approved_fields,review=NULL) {
   if (is.null(registry)) return(NULL)
   required <- c("scope","reference","policy","mappings","person_keys")
   allowed <- c(required,"numeric_policy","units")
@@ -27,6 +27,8 @@ atlas_collect_configured_registry <- function(config_directory,registry,map,conn
     s$source_column %in% unlist(approved_fields[[s$table_name]],use.names=FALSE)
   if (anyDuplicated(map$table_name)||!all(vapply(specs,authorized,logical(1))))
     stop("Registry references a field outside the approved directory",call.=FALSE)
+  specs <- registry_bind_reviews(specs,review)
+  diagnostics <- list()
   rows <- list()
   for (table_name in unique(vapply(specs,`[[`,character(1),"table_name"))) {
     row <- map[map$table_name==table_name,,drop=FALSE]
@@ -55,22 +57,36 @@ atlas_collect_configured_registry <- function(config_directory,registry,map,conn
     }
     if (anyDuplicated(columns)) stop("Ambiguous registry source schema",call.=FALSE)
     for (spec in Filter(function(s) identical(s$table_name,table_name),specs)) {
+      groups <- NULL
+      probe <- function(tokens=character(),seconds=15) {
+        if (is_file) return(list(status="ok",groups=registry_v2_group_data(values,key$key,spec,tokens)))
+        atlas_registry_query_groups(connection,reference,key$key,spec,tokens,seconds)
+      }
       result <- if (!spec$source_column %in% columns) registry_v2_row(spec,"field_absent",k)
         else if (!isTRUE(key$reviewed)) registry_v2_row(spec,"needs_person_key",k)
         else if (!key$key %in% columns) registry_v2_row(spec,"missing_person_key",k)
-        else if (is_file) registry_v2_from_groups(spec,registry_v2_group_data(values,key$key,spec),k)
         else {
-          query <- atlas_registry_query_groups(connection,reference,key$key,spec)
+          query <- probe()
           if (!identical(query$status,"ok")) registry_v2_row(spec,query$status,k)
           else if (nrow(query$groups)>5000L) registry_v2_row(spec,"resource_limit",k)
-          else registry_v2_from_groups(spec,query$groups,k)
+          else {
+            groups <- query$groups
+            registry_v2_from_groups(spec,groups,k)
+          }
         }
       checked <- registry_v2_validate(result,spec,k)
       if (is.null(checked)) stop("Registry release did not pass validation",call.=FALSE)
       rows[[length(rows)+1L]] <- checked
+      if (!is.null(spec$missing_review)) {
+        d <- registry_v2_diagnostic(spec,checked,groups)
+        diagnostics[[length(diagnostics)+1L]] <- registry_sentinel_diagnostic(d,spec,checked,function() {
+          probe(spec$missing_review$tokens,spec$missing_review$query_limit)
+        })
+      }
     }
   }
   published <- registry_v2_frame(rows)
+  if (!is.null(review)) review$receive(do.call(rbind,diagnostics))
   withheld <- published$publication_status!="published"
   published[withheld,c("category_counts_json","numeric_groups_json")] <- NA_character_
   published[c("table_name","source_column","kind","collection_status","data_status","publication_status",

@@ -213,10 +213,30 @@ dbi_table_ref <- function(conn, schema, table) {
   paste(DBI::dbQuoteIdentifier(conn, schema), DBI::dbQuoteIdentifier(conn, table), sep = ".")
 }
 
-dbi_table_row_count <- function(connections, db_name, schema, table) {
+dbi_table_row_count <- function(connections, db_name, schema, table, in_snapshot=FALSE) {
   conn <- dbi_connection_for(connections, db_name)
-  out <- DBI::dbGetQuery(conn, paste0("select count(*) as n_rows from ", dbi_table_ref(conn, schema, table)))
-  suppressWarnings(as.numeric(out$n_rows[[1]]))
+  out <- dbi_source_query(conn, paste0("select count(*) as n_rows from ", dbi_table_ref(conn, schema, table)), in_snapshot)
+  n <- suppressWarnings(as.numeric(out$n_rows))
+  if (length(n)!=1L || !is.finite(n) || n<0 || n!=floor(n) || n>2^53-1)
+    stop("Invalid row count from data source",call.=FALSE)
+  n
+}
+
+# The caller explicitly declares whether this connection is in its existing
+# read-only snapshot. Never begin or commit a transaction on its behalf.
+dbi_source_query <- function(conn,sql,in_snapshot=FALSE,fallback) {
+  if (!is.logical(in_snapshot) || length(in_snapshot)!=1L || is.na(in_snapshot))
+    stop("Invalid snapshot setting",call.=FALSE)
+  if (in_snapshot) {
+    # Savepoint control errors must escape, even for an optional metric.
+    result <- atlas_bounded_snapshot_query(conn,sql)
+    if (identical(result$status,"ok")) return(result$groups)
+  } else {
+    result <- tryCatch(DBI::dbGetQuery(conn,sql),error=function(e)NULL)
+    if (is.data.frame(result)) return(result)
+  }
+  if (missing(fallback)) stop("Unable to read required aggregate",call.=FALSE)
+  fallback
 }
 
 dbi_column_profile_bundle <- function(conn, table_ref, schema_info, table_name, row_count, profile_mode,
@@ -307,7 +327,7 @@ sql_type_is_text <- function(column_type, column_class) {
   any(values %in% c("text", "varchar", "bpchar", "char", "character varying", "character"))
 }
 
-dbi_column_counts <- function(conn, table_ref, qcol, include_distinct = TRUE) {
+dbi_column_counts <- function(conn, table_ref, qcol, include_distinct = TRUE, in_snapshot=FALSE) {
   distinct_sql <- if (isTRUE(include_distinct)) {
     paste0("count(distinct ", qcol, ")")
   } else {
@@ -319,10 +339,10 @@ dbi_column_counts <- function(conn, table_ref, qcol, include_distinct = TRUE) {
     distinct_sql, " as n_distinct ",
     "from ", table_ref
   )
-  tryCatch(DBI::dbGetQuery(conn, sql), error = function(e) data.frame(n_missing = NA_real_, n_distinct = NA_real_))
+  dbi_source_query(conn, sql, in_snapshot, data.frame(n_missing = NA_real_, n_distinct = NA_real_))
 }
 
-dbi_numeric_stats <- function(conn, table_ref, qcol, enabled = TRUE) {
+dbi_numeric_stats <- function(conn, table_ref, qcol, enabled = TRUE, in_snapshot=FALSE) {
   empty <- list(min = NA_real_, mean = NA_real_, median = NA_real_, p25 = NA_real_, p75 = NA_real_, max = NA_real_)
   if (!isTRUE(enabled)) return(empty)
   sql <- paste0(
@@ -334,7 +354,7 @@ dbi_numeric_stats <- function(conn, table_ref, qcol, enabled = TRUE) {
     "max(", qcol, "::double precision) as max ",
     "from ", table_ref, " where ", qcol, " is not null"
   )
-  out <- tryCatch(DBI::dbGetQuery(conn, sql), error = function(e) NULL)
+  out <- dbi_source_query(conn,sql,in_snapshot,NULL)
   if (is.null(out) || !nrow(out)) return(empty)
   list(
     min = suppressWarnings(as.numeric(out$min[[1]])),
@@ -346,7 +366,7 @@ dbi_numeric_stats <- function(conn, table_ref, qcol, enabled = TRUE) {
   )
 }
 
-dbi_date_stats <- function(conn, table_ref, qcol, enabled = TRUE,column_type="date",column_class="date") {
+dbi_date_stats <- function(conn, table_ref, qcol, enabled = TRUE,column_type="date",column_class="date",in_snapshot=FALSE) {
   empty <- list(min_date = NA_character_, max_date = NA_character_)
   if (!isTRUE(enabled)) return(empty)
   date_value <- dbi_typed_date_expression(qcol,column_type,column_class)
@@ -354,7 +374,7 @@ dbi_date_stats <- function(conn, table_ref, qcol, enabled = TRUE,column_type="da
     "select min(", date_value, ") as min_date, max(", date_value, ") as max_date ",
     "from ", table_ref, " where ", qcol, " is not null"
   )
-  out <- tryCatch(DBI::dbGetQuery(conn, sql), error = function(e) NULL)
+  out <- dbi_source_query(conn,sql,in_snapshot,NULL)
   if (is.null(out) || !nrow(out)) return(empty)
   list(min_date = as.character(out$min_date[[1]] %||% NA_character_), max_date = as.character(out$max_date[[1]] %||% NA_character_))
 }
