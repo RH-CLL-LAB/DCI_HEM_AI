@@ -322,6 +322,25 @@ def _operations(data, k, sources, fields):
     return populations, operations
 
 
+def _prior_margins(populations, prior, k):
+    """Check separately approved comparable totals. Never return or log differences."""
+    counts = ("eligible", "excluded", "people")
+    require(isinstance(prior, dict) and populations.keys() <= prior.keys(),
+            "Prior population review incomplete")
+    for source, current in populations.items():
+        old = prior[source]
+        require(isinstance(old, dict) and old.keys() == {"route", "denominator", *counts}
+                and all(old[key] == current[key] for key in ("route", "denominator")),
+                "Incomparable prior population scope")
+        require(all(type(old[key]) is int and 0 <= old[key] <= _RANGE for key in counts)
+                and old["eligible"] >= old["people"] >= k
+                and old["eligible"] + old["excluded"] <= _RANGE
+                and (old["excluded"] == 0) == (old["denominator"] == "whole_source"),
+                "Invalid prior population")
+        for key in counts:
+            _safe(k, old[key], abs(old[key] - int(current[key])))
+
+
 def _registry(data, k, fields, populations, vocabulary):
     keys = "table_name source_column"
     summaries = _index(data["registry_field_summaries"], keys)
@@ -485,12 +504,80 @@ def _checks(data, sources, fields, operations, populations, registry):
     return checks
 
 
+def _two_group_hold(owner, parts, k):
+    """Conservative disclosure flag for a complete two-way record partition only.
+
+    Check inequalities without returning any intersection, identifier or margin.
+    Three or more groups do not have the same distinct-person interpretation.
+    """
+    if len(parts) != 2:
+        return False
+    people, repeat = int(owner["person_count"]), int(owner["repeated"])
+    memberships = sum(int(row["person_count"]) for row in parts)
+    return (people < memberships < people + k or
+            people + repeat - k < memberships < people + repeat)
+
+
+def disclosure_review_required(data):
+    """Check additional overlap risks on already validated, screened evidence.
+
+    A hold applies to the whole package. It never authorises selective removal
+    of a cell, clinical use or onward distribution.
+    """
+    k = int(data["rebuild-contract"]["threshold"])
+    jobs = {row["id"]: row for row in data["collection-outcomes"]}
+    populations = {row["table_name"]: row for row in data["source-populations"]}
+    products = defaultdict(dict)
+    for row in data["aggregate-products"]:
+        products[row["id"], row["descriptor"]][row["group_value"]] = row
+    held = False
+    for (job_id, _), groups in products.items():
+        job = jobs[job_id]
+        if job["module"] == "encoding":
+            continue
+        if job["module"] != "availability":
+            pop = populations[job["source"]]
+            owner = {"person_count": pop["people"], "repeated": pop["repeated"]}
+            held |= _two_group_hold(owner, list(groups.values()), k)
+            continue
+        owner = groups["availability"]
+        held |= _two_group_hold(owner, [groups[g] for g in ("recorded","missing") if g in groups], k)
+        if "parsed" in groups:
+            held |= _two_group_hold(owner, [row for g,row in groups.items() if g in _RESULT], k)
+            held |= _two_group_hold(groups["recorded"],
+                                    [row for g,row in groups.items() if g in _RESULT and g != "missing"], k)
+    return held
+
+
+def _partition_support(owner, parts, reason):
+    """Necessary bounds for disjoint record groups whose people may overlap.
+
+    Each part gives distinct people and lower and upper bounds on repeaters
+    within the part. Only repeaters can contribute extra group memberships.
+    A repeater must occur within a part more than once or in multiple parts.
+    Never expose any intermediate quantity as a count or denominator.
+    """
+    people, repeated = int(owner["person_count"]), int(owner["repeated"])
+    sizes, lower, upper = zip(*parts)
+    memberships = sum(sizes)
+    require(max(sizes) <= people <= memberships <= people + (len(sizes) - 1) * repeated
+            and max(lower) <= repeated <= sum(upper) + memberships - people, reason)
+
+
+def _nested_support(owner, rows):
+    parts = [(int(r["person_count"]), int(r["repeated"]), int(r["repeated"])) for r in rows]
+    _partition_support(owner, parts, "Impossible nested person or repeat support")
+
+
 def _nested(rows, k):
     require("availability" in rows, "Missing descriptor owner")
     owner = rows["availability"]
     n, p = int(owner["record_count"]), int(owner["person_count"])
     for row in rows.values():
         _safe(k, n - int(row["record_count"]), p - int(row["person_count"]))
+        if row["record_count"] == owner["record_count"]:
+            require(all(row[key] == owner[key] for key in ("person_count", "repeated")),
+                    "Identical record sets disagree on person support")
         require(owner["terminology"] == row["terminology"] and owner["local_group"] == row["local_group"],
                 "Inconsistent descriptor labels")
     if len(rows) == 1:
@@ -499,11 +586,15 @@ def _nested(rows, k):
     recorded = rows["recorded"]
     require(int(recorded["record_count"]) + int(rows.get("missing", {}).get("record_count", 0)) == n,
             "Incomplete recording partition")
+    _nested_support(owner, [rows[key] for key in ("recorded", "missing") if key in rows])
     if set(rows) <= {"availability", "recorded", "missing"}:
         return
     require("numeric" in rows and "parsed" in rows, "Incomplete syntax partition")
     require(sum(int(row["record_count"]) for key, row in rows.items() if key in _RESULT) == n,
             "Syntax partition mismatch")
+    syntax = {key: row for key, row in rows.items() if key in _RESULT}
+    _nested_support(owner, syntax.values())
+    _nested_support(recorded, [row for key, row in syntax.items() if key != "missing"])
     for x in ("record_count", "person_count", "repeated"):
         require(rows["numeric"][x] == rows["parsed"][x], "Parsed and numeric counts disagree")
     for x in ("record_count", "person_count"):
@@ -571,6 +662,7 @@ def _products(data, k, checks, populations, registry, operations, vocabulary):
         else:
             require(sum(int(r["record_count"]) for r in rows.values()) == int(pop["eligible"]),
                     "Incomplete record partition")
+            _nested_support({"person_count": pop["people"], "repeated": pop["repeated"]}, rows.values())
             if module in {"annual", "candidate_year"}:
                 require(any(re.fullmatch("[0-9]{4}", value) for value in rows), "No released year")
     for (src, _), n in released_records.items():
@@ -595,7 +687,9 @@ def _facets(data, k, owners, vocabulary):
         metric, value = key[-2:]
         n, p = _counts(row, "record_count person_count", k)
         require(n >= p >= k and p <= int(owner["person_count"]), "Unsafe breakdown size")
-        _safe(k, n - p, int(owner["record_count"]) - n)
+        # A distinct person without this subset is identifiable as a
+        # complement even when people recur in several years.
+        _safe(k, n - p, int(owner["record_count"]) - n, int(owner["person_count"]) - p)
         if metric == "frequency":
             require((value == "1" and n == p) or (value == "2_to_4" and 2*p <= n <= 4*p)
                     or (value == "5_plus" and n >= 5*p), "Unexpected frequency group")
@@ -603,19 +697,34 @@ def _facets(data, k, owners, vocabulary):
             _group("annual", value, vocabulary)
         else:
             require(metric == "scope" and value == "observed_category", "Unexpected breakdown metric")
-        groups[parent].append((key[3:7], metric, n, p))
+        groups[parent].append((key[3:7], metric, value, n, p))
     for parent, items in groups.items():
-        scopes = {s for s, _, _, _ in items}
+        scopes = {s for s, *_ in items}
         metric = items[0][1]
         rows = owners[parent]
         owner = rows["availability"]
-        require(all(m == metric for _, m, _, _ in items)
-                and sum(n for _, _, n, _ in items) == int(owner["record_count"]), "Test partition mismatch")
+        people, repeated = int(owner["person_count"]), int(owner["repeated"])
+        require(all(m == metric for _, m, _, _, _ in items)
+                and sum(n for _, _, _, n, _ in items) == int(owner["record_count"]), "Test partition mismatch")
         if metric != "scope":
             require(len(scopes) == 1, "Multiple scopes in a single test partition")
-        if metric != "year":
-            # Producer reconciliation, never use as a cross-scope denominator.
-            require(sum(p for _, _, _, p in items) == int(owner["person_count"]), "Person partition mismatch")
+        if metric == "frequency":
+            # These groups partition people within one exact observed scope.
+            buckets = {value: p for _, _, value, _, p in items}
+            require(buckets.get("1", 0) == people - repeated
+                    and buckets.get("2_to_4", 0) + buckets.get("5_plus", 0) == repeated,
+                    "Frequency partition disagrees with repeat support")
+        else:
+            if metric == "scope":
+                # Producer reconciliation, never use as a cross-scope denominator.
+                require(sum(p for *_, p in items) == people, "Person partition mismatch")
+            # Each within-group repeater needs at least one additional record.
+            bounds = [(p, int(n > p), min(p, n - p)) for *_, n, p in items]
+            _partition_support(owner, bounds, "Impossible annual person coverage" if metric == "year"
+                               else "Impossible scope repeat support")
+            if metric == "year":
+                require(not _two_group_hold(owner, [{"person_count": p} for *_, p in items], k),
+                        "Unsafe two-group support")
         if metric != "scope" or len(scopes) > 1:
             require(all(r["record_count"] == owner["record_count"] for r in rows.values()),
                     "Overlapping nested partitions")
@@ -737,12 +846,17 @@ def _coverage(data, k, sources, fields):
                     "Invalid published coverage volume")
 
 
-def validate(site: Path, *, vocabulary=None) -> dict:
+def validate(site: Path, *, vocabulary=None, prior_margins=None) -> dict:
     """Return original CSV strings and parsed JSON by file stem, or raise ValueError.
 
     Input must be an authenticated, already manifest-verified site. For a pinned
     release, provide a separately reviewed vocabulary mapping finite category
     keys to allowed labels. Never derive it automatically from a new input.
+
+    Optional prior_margins must be independently approved and comparable.
+    Supply a dict keyed by exact source with route, denominator and integer
+    eligible, excluded and people totals for each current population. This
+    guard cannot replace independent disclosure review across releases.
     """
     base = Path(site)
     downloads = base / "downloads"
@@ -760,6 +874,8 @@ def validate(site: Path, *, vocabulary=None) -> dict:
         k = _contracts(data)
         sources, fields, resources = _dictionary(data, k)
         populations, operations = _operations(data, k, sources, fields)
+        if prior_margins is not None:
+            _prior_margins(populations, prior_margins, k)
         registry = _registry(data, k, fields, populations, vocabulary)
         checks = _checks(data, sources, fields, operations, populations, registry)
         owners = _products(data, k, checks, populations, registry, operations, vocabulary)

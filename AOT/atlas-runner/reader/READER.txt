@@ -62,8 +62,8 @@ page stops the build. The opening limit is 524,288 bytes without cache or
 compression credit. Large individual parts have a separate limit.
 
 The builder assembles the document from a fixed security header and a
-layout fragment. It bundles the base and media styles and installs the
-reader module. Each input component has its own source digest. The web/
+layout fragment. It bundles the base and media styles, an index check
+and the reader module. Each input component has its own digest. The web/
 directory contains no built reader, index, downloads or configuration.
 
 The output includes explore.html, local scripts and styles, validated
@@ -135,6 +135,39 @@ Optional profile properties
                   source, time or checks with source, field with source and
                   field, test with code, check with id, links with pair or
                   studies with study. See the example for exact syntax.
+
+Understanding the metadata contract
+-----------------------------------
+
+Catalogue version 2 defines the row grain, identity, column types, nullable
+values, precision and applicable denominator. Allowed states describe
+the contract. Observed states describe the current return. Only use the
+listed directed metadata relationships. Every source row must resolve to
+one matching target. A test breakdown uses its exact source, result
+column and descriptor to reach a single availability product. Other
+products cannot supply its denominator. Never sum people across years.
+
+After authenticating the manifest and validating the tables, construct
+screened.contract.Lookup(tables). Call resolve(table, key, column,
+run=run_id, build=build_id) with the full exact dictionary key. Check
+decision before using a value. An abstention supplies the reason and
+next step. A resolved cell includes a versioned citation. This interface
+provides no authority to join people, assign clinical timing, or infer
+units or unreleased cells.
+
+A potential small overlap in complete nested partitions puts the entire
+package on disclosure hold. The command rejects the release. A separate
+authorised local review process may call the Python builder with
+review_only=True to produce an explicitly flagged private review copy.
+It must always remain restricted. Review mode cannot override any failed
+input, coverage, person support or denominator check. There is no option
+to promote a held package.
+
+The optional prior_margins argument to screened.validate.validate is
+for an independent, authorised review of comparable margins. Supply
+every source population by exact name, with the same route and denominator
+and integer eligible, excluded and people counts. The standalone command
+uses only one return and cannot assess cross-release risks on its own.
 
 Optional top-level properties
 

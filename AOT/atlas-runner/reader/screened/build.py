@@ -13,7 +13,7 @@ import zipfile
 from . import package
 from .package import require, write
 from .project import project
-from .validate import SCHEMAS, _json, validate
+from .validate import SCHEMAS, _json, validate, disclosure_review_required
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 WEB = {
     "explore.html": ("layout.html",),
     "explore.css": ("base.css", "media.css"),
-    "explore.js": ("reader.js",),
+    "explore.js": ("bootstrap.js", "reader.js"),
 }
 DOCUMENT_HEAD = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -201,7 +201,7 @@ def _editorial(tables, config):
     return profile, guides, help_text, synonyms
 
 
-def build(archive, settings, output, *, input_sha256, config_sha256):
+def build(archive, settings, output, *, input_sha256, config_sha256, review_only=False):
     """Validate two external pins, build in isolation and promote to a fresh directory."""
     archive, settings, output = map(_local, (archive, settings, output))
     require(output.parent.is_dir() and not output.exists(), "Use a new directory under an existing local folder")
@@ -214,6 +214,9 @@ def build(archive, settings, output, *, input_sha256, config_sha256):
     with tempfile.TemporaryDirectory(dir=output.parent, prefix=".reader-") as work:
         source, site = Path(work) / "screened", Path(work) / "site"
         tables = _read_inputs(archive, input_sha256, config, source)
+        held = disclosure_review_required(tables)
+        require(not held or review_only is True, "Disclosure review required before release")
+        require(type(review_only) is bool, "Invalid review mode")
         profile, guides, help_text, synonyms = _editorial(tables, config)
         for name in sorted(MEMBERS):
             write(site / name, (source / name).read_bytes())
@@ -226,7 +229,9 @@ def build(archive, settings, output, *, input_sha256, config_sha256):
                 chunks.append(raw)
             asset = b"".join(chunks)
             if name == "explore.html":
-                asset = DOCUMENT_HEAD.encode("utf-8") + b"<body>" + asset + b"</body></html>\n"
+                notice = (b'<aside role="note">Private review only. Disclosure review pending. '
+                          b'Do not distribute or use for clinical decisions.</aside>') if review_only else b""
+                asset = DOCUMENT_HEAD.encode("utf-8") + b"<body>" + notice + asset + b"</body></html>\n"
             write(site / name, asset)
         for name, value in help_text.items():
             write(site / (name + ".txt"), value + "\n")
@@ -238,9 +243,10 @@ def build(archive, settings, output, *, input_sha256, config_sha256):
         opening += sum(sizes[key] for key in ("source-list", "job-list", *index["fields"], *index["tests"]))
         require(opening <= 524288, "Opening byte budget exceeded")
         code = {name: package.digest(ROOT / "screened" / name)
-                for name in ("build.py", "validate.py", "package.py", "project.py", "__init__.py")}
+                for name in ("build.py", "validate.py", "package.py", "project.py", "contract.py", "__init__.py")}
         code.update(component_hashes)
         pin = package.seal(site, dict(schema_version=1, revision=profile["revision"], run_id=config["run_id"],
+                           review_only=review_only, disclosure_hold=held,
                            build_id=config["build_id"], source_sha256=code, opening_bytes=opening,
                            input_sha256=input_sha256, profile_sha256=config_sha256,
                            original_manifest_sha256=package.digest(source / "public-manifest.json")))

@@ -14,15 +14,15 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 from screened import build, package
-from test_validate import IDENTITY, make_site
+from test_validate import IDENTITY, make_site, _fixtures
 
 
-def sample(directory):
+def sample(directory, rows=None):
     """Create input files for a local fictional demonstration, never a deployment."""
     directory.mkdir()
     with tempfile.TemporaryDirectory(dir=directory) as work:
         source = Path(work)
-        vocabulary = make_site(source)
+        vocabulary = make_site(source, rows)
         # A valid manifest can cover an old executable reader. It must not be used.
         package.write(source / "ignored.js", 'throw new Error("ARCHIVE_SCRIPT_CANARY");')
         manifest = source / "public-manifest.json"
@@ -82,6 +82,25 @@ class StandaloneTests(unittest.TestCase):
         self.assertFalse(self.site.exists())
         self.assertEqual(sorted(p.name for p in self.directory.iterdir()), ["demo.zip", "settings.json"])
 
+    def test_nested_review_hold_is_package_wide(self):
+        rows = _fixtures()
+        owner = rows["aggregate-products"][0]
+        owner.update(record_count=90, share_of_eligible="0.5625")
+        rows["source-populations"][0]["repeated"] = 60
+        rows["test-coverage"] = []
+        rows["aggregate-products"].extend([
+            dict(owner,group_value="recorded",record_count=50,person_count=21,repeated=21,share_of_eligible="0.3125"),
+            dict(owner,group_value="missing",record_count=40,person_count=20,repeated=20,share_of_eligible="0.25")
+        ])
+        inputs = sample(self.directory.parent/"held",rows)
+        with self.assertRaisesRegex(ValueError, "^Disclosure review required before release$"):
+            build.build(**inputs)
+        self.assertFalse(inputs["output"].exists())
+        pin = build.build(**inputs, review_only=True)
+        manifest = package.verify_tree(inputs["output"],pin=pin)
+        self.assertTrue(manifest["disclosure_hold"] and manifest["review_only"])
+        self.assertIn("Private review only",(inputs["output"]/"explore.html").read_text(encoding="utf-8"))
+
     def test_command_build_and_verify(self):
         proc = subprocess.run(invoke(self.inputs), cwd=ROOT, capture_output=True, text=True, timeout=30)
         self.assertEqual(proc.returncode, 0, proc.stderr)
@@ -91,10 +110,11 @@ class StandaloneTests(unittest.TestCase):
         self.assertEqual(manifest["input_sha256"], self.inputs["input_sha256"])
         self.assertLessEqual(manifest["opening_bytes"], 524288)
         web = ROOT / "web"
-        for part in ("layout.html", "base.css", "media.css", "reader.js"):
+        for part in ("layout.html", "base.css", "media.css", "bootstrap.js", "reader.js"):
             self.assertEqual(manifest["source_sha256"]["web/" + part], package.digest(web / part))
             self.assertFalse((self.site / part).exists())
-        self.assertEqual((self.site / "explore.js").read_bytes(), (web / "reader.js").read_bytes())
+        self.assertEqual((self.site / "explore.js").read_bytes(),
+                         (web / "bootstrap.js").read_bytes() + (web / "reader.js").read_bytes())
         self.assertEqual((self.site / "explore.css").read_bytes(),
                          (web / "base.css").read_bytes() + (web / "media.css").read_bytes())
         page = (self.site / "explore.html").read_text(encoding="utf-8")

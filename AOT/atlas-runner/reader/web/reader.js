@@ -66,7 +66,18 @@ function directory(entries,filters=[],placeholder='Search this view'){
   const items=entries.map(x=>({...x,terms:norm(x.terms),exact:norm(x.exact)}));
   function display(start=0,move=false){
    const q=norm(search.value), matches=matcher(q);
-   const filtered=items.filter(r=>matches(r.terms)&&controls.every(([k,c])=>!c.value||[r[k]].flat().includes(c.value)));
+   const accepts=r=>controls.every(([k,c])=>!c.value||r[k]===c.value);
+   const filtered=[];
+   for(const r of items){
+    if(!r.owners){
+     if(matches(r.terms)&&accepts(r))filtered.push(r);
+     continue;
+    }
+    // Keep a single result per descriptor. Every visible owner must pass
+    // the whole query, including the source, class and breakdown together.
+    const selected=r.owners.filter(x=>accepts(x)&&matches(x.terms));
+    if(selected.length)filtered.push({...r,html:()=>r.html(selected)});
+   }
    if(q)filtered.sort((a,b)=>score(b)-score(a));
    function score(x){return (x.exact===q?100:x.exact.startsWith(q)?30:0)+(x.boost||0)}
    const page=start>=filtered.length||!Number.isSafeInteger(start)||start<0?0:start;
@@ -89,7 +100,7 @@ function directory(entries,filters=[],placeholder='Search this view'){
 }
 const withDirectory=(intro,dir)=>({...dir,html:intro+dir.html});
 function sourceNav(s){
- return links(chip('Source profile','source',{source:s}),chip('All fields','find',{source:s}),
+ return links(chip('Source profile','source',{source:s}),chip('All fields','find',{source:s,kind:'Field'}),
   chip('Time & place','time',{source:s}),chip('Checks','checks',{source:s}));
 }
 function population(r){
@@ -130,10 +141,20 @@ async function source(params){
  (P.laboratories.includes(name)||name===P.vitalSource?links(chip('Released descriptors','tests',{source:name})): '');
 }
 function testItems(index,jobs){
- return index.map(([code,label,page,owners,local,metrics,system,da])=>{
-  const sources=owners.map(i=>jobs[i].source);
-  return {terms:[code,label,system,da,P.aliases[code],...sources].join(' '),exact:code,source:sources,metric:metrics,local,kind:'Measurement',boost:10,
-   html:()=>row(a(label,'test',{code}),e([code,system,sources.join(' · ')].filter(Boolean).join(' · ')),tag(metrics.length?metrics.join(' · '):'Availability'))};
+ return index.map(([code,label,page,ids,classes,metrics,system,da])=>{
+  if(!ids.length||ids.length!==classes.length||ids.length!==metrics.length)throw Error();
+  const owners=ids.map((id,i)=>{
+   const {source,field}=jobs[id], local=X.testClasses[classes[i]], metric=X.testMetrics[metrics[i]];
+   if(!source||!field||!local||metric===undefined)throw Error();
+   return {source,field,local,metric,kind:'Measurement',
+    terms:norm([code,label,system,da,P.aliases[code],source,field].join(' '))};
+  });
+  return {owners,exact:code,boost:10,html:selected=>{
+   const {source,field,metric}=selected[0];
+   const args=selected.length===1||selected.length<owners.length?{code,source,field,...(metric?{metric}:{})}:{code};
+   const lines=selected.map(x=>e(x.source+' · '+x.field)+' '+tag(x.metric||'Availability')).join('<br>');
+   return row(a(label,'test',args),e([code,system].filter(Boolean).join(' · '))+'<br>'+lines);
+  }};
  });
 }
 async function search(params){
@@ -151,7 +172,13 @@ async function search(params){
 function groupsTable(rows,kind){
  if(!rows.length)return small('No group rows released. Check the assessment status.');
  if(kind==='encoding')return table(['Recorded class','Registry people'],rows.map(r=>[e(r.group_value),num(r.person_count)]))+note('Encoding only. Missing does not mean no. These classes do not establish clinical events.');
- const share=r=>!r.share_of_eligible?'Unavailable':Number(r.share_of_eligible)===0&&Number(r.record_count)>0?'Positive, below display precision':Number((Number(r.share_of_eligible)*100).toFixed(4))+'%';
+ function share(r){
+  if(!r.share_of_eligible)return 'Unavailable';
+  const percent=Number(r.share_of_eligible)*100, shown=Number(percent.toFixed(4));
+  if(shown===0&&Number(r.record_count)>0)return 'Positive, below display precision';
+  if(shown===100&&percent<100)return 'Below 100%, difference below display precision';
+  return shown+'%';
+ }
  return table(['Group','Records','People','People with repeats','Eligible source records (%)'],rows.map(r=>[plain(r.group_value),num(r.record_count),num(r.person_count),num(r.repeated),share(r)]))+
  small('Each percentage uses eligible source records. People with repeats have at least two records in that group. Never add people across groups.');
 }
@@ -174,14 +201,22 @@ async function checks(params){
 async function check(params){
  const jobs=await load('jobs'), j=find(jobs,x=>x.id===params.get('id')), i=jobs.indexOf(j),s=j.source;
  const items=j.module==='availability'?[]:await load('group-'+i);
- const other=j.module==='availability'?links(chip('Inspect released descriptors','tests',{source:s})):'';
+ const descriptorMessage={
+  screened:'Groups are released for this result field. Check each descriptor separately.',
+  partial:'Only some groups are released. Other groups remain unknown.',
+  withheld_sibling:'No groups released for this representation. A related result field is protected. Keep sibling results separate.',
+  withheld:'Groups are withheld for this representation. Do not infer values from another result field.',
+  unavailable:'No groups available for this representation. Check the assessment outcome. An unavailable result is not a zero.'
+ };
+ const other=j.module==='availability'&&['screened','partial'].includes(j.screen)?
+  links(chip('Inspect released descriptors','tests',{source:s,field:j.field})):'';
  const caption=({annual:'The selected source date is descriptive. Observation may be incomplete.',candidate_year:'Candidate year only. Day and month order and event timing remain unverified.',decimal_shadow:'This diagnostic does not change the exact route or approve a new key.',specimen:'Requisition repetition is a proxy only. Specimen identity requires validation.',repeated_form:'Missing form labels cannot establish form order or exclude repeated records.',bmi:'Direct field. Do not combine with flowsheet readings or calculate a new result from separate margins.'})[j.module];
  return head(j.module.replaceAll('_',' '),s+'.'+j.field)+sourceNav(s)+
  panel('Supplementary assessment',tag(j.state)+' '+tag(j.screen)+facts([['Review',plain(j.review)],['Denominator',plain(j.denominator)],['Basis',plain(j.basis)],['Unit decision',plain(j.unit_decision)],['Previous',plain(j.previous)],['Comparison',plain(j.comparison)]])+
  (j.state==='field_absent'?note('Exact field absent. No profile or substitution is available.'):links(chip('Open exact field','field',{source:s,field:j.field})))+
  cite('collection-outcomes',j.id))+
  (caption?note(caption):'')+(P.sourceNotes[s]?small(e(P.sourceNotes[s])):'')+
- (j.module==='availability'?panel('Descriptor evidence',text(j.screen==='partial'?'Only some groups are released.':'No groups released for this representation. Keep sibling results separate.')+other):
+ (j.module==='availability'?panel('Descriptor evidence',text(descriptorMessage[j.screen]||'Check the release decision before interpreting this assessment.')+other):
  panel('Released groups',groupsTable(items,j.module)+(items.length?cite('aggregate-products',j.id+' / all / group shown'):'')+small('A code shape or numeric spelling does not validate meaning, timing or units.')))+
  (j.module==='encoding'?'':population((await load('population'))[s]));
 }
@@ -196,7 +231,7 @@ async function tests(){
  cite('aggregate-products','Availability owner, descriptor and group')+cite('test-coverage','Source, result field, descriptor and breakdown'))+
  detail('What can I compare?',text('Availability counts all eligible descriptor records. Recorded requires a nonmissing result. Numeric and parsed may cover identical readings. Decimal-comma candidates have not been converted. Annual, frequency and observed-category products are independent of clinical validation.')+
  text('Observed specimens, test names and result types can be unavailable, missing or unrecognised. Never fill them from a terminology definition. No verified stored units or measurement bands are available.'));
- return withDirectory(intro,directory(testItems(idx,jobs),[['source','Source',[P.vitalSource,...P.laboratories].filter(Boolean)],['metric','Breakdown',['frequency','scope','year']],['local','Local group',['matched','outside_local_group','not_applicable']]],'Search test, code, specimen or measurement'));
+ return withDirectory(intro,directory(testItems(idx,jobs),[['source','Source',[P.vitalSource,...P.laboratories].filter(Boolean)],['field','Result field',unique(T.channels,'field')],['metric','Breakdown',['frequency','scope','year']],['local','Local group',['matched','outside_local_group','not_applicable']]],'Search test, code or result field'));
 }
 async function reference(params){
  const intro=head('Terminology','Reference dictionary','These are reference definitions only. Search by name, code, system or unit. Open a released descriptor separately to check use.')+links(chip('Released descriptors','tests'));
@@ -207,19 +242,24 @@ async function reference(params){
 async function test(params){
  const code=params.get('code');
  const bucket=find(await load('locator'),x=>x[0]===code)[1];
- const [,ref,owners]=find(await load('test-'+bucket),x=>x[0]===code);
+ const [,ref,allOwners]=find(await load('test-'+bucket),x=>x[0]===code);
  const jobs=await load('jobs'), pop=await load('population');
+ const selected=params.has('source')||params.has('field')||params.has('metric');
+ const target=selected?find(allOwners,([id,rows,facets])=>jobs[id].source===params.get('source')&&
+  jobs[id].field===params.get('field')&&(!params.has('metric')||facets[0]?.metric===params.get('metric'))):null;
+ const owners=selected?[target,...allOwners.filter(x=>x!==target)]:allOwners;
  const seen=new Set(), order=['availability','recorded','numeric','parsed','decimal_comma_candidate','qualified','qualitative','invalid','missing'];
  let html=head(ref?'Laboratory test':'Vital descriptor',P.labels[code]||ref?.label||code,code)+links(chip('All measurements','tests'),chip('Source comparisons','checks',{module:'availability'}));
+ let comparison='';
  if(ref){
-  html+=panel('Source comparison',small('Source-specific people. No cross-source total or common denominator.')+
+  comparison=panel('Source comparison',small('Source-specific people. No cross-source total or common denominator.')+
   table(['Source','Available records','People','Parsed records','People with parsed results'],P.laboratories.map(s=>{
    const owner=owners.find(([i])=>jobs[i].source===s);
    if(!owner)return [e(s),'Not released','Not released','Not released','Not released'];
    const rows=owner[1], av=rows.find(x=>x.group_value==='availability'), parsed=rows.find(x=>x.group_value==='parsed');
    return [e(s),num(av.record_count),num(av.person_count),num(parsed?.record_count),num(parsed?.person_count)];
-  }))+small('Parsed results are syntactic. Units remain unverified. Exact fields and citations follow.'));
-  html+=detail('Reference only · '+ref.system+' · '+ref.unit,text(e(ref.definition))+facts([['Reference system',e(ref.system)],['Reference unit',e(ref.unit)],['Local dictionary',plain(owners[0][1][0].local_group)],['Terminology',e(ref.source_label)]])+cite('npu_display_dictionary',code));
+  }))+small('Parsed results are syntactic. Units remain unverified. See each source for exact fields and citations.'));
+  comparison+=detail('Reference only · '+ref.system+' · '+ref.unit,text(e(ref.definition))+facts([['Reference system',e(ref.system)],['Reference unit',e(ref.unit)],['Terminology',e(ref.source_label)]])+cite('npu_display_dictionary',code));
  }
  html+=note('Read each source separately. Availability, recorded, numeric and parsed counts overlap. A parser accepts a spelling only. Stored units are unverified. No conversion, pooling or cross-source deduplication is supported.');
  for(const [id,rows,facets] of owners){
@@ -227,7 +267,9 @@ async function test(params){
   if(!available||available.descriptor!==code||available.id!==j.id)throw Error();
   seen.add(s);
   const scope=pop[s];
-  const body=tag(j.screen)+' '+tag(scope.denominator)+metrics(['Descriptor records',available.record_count],['Distinct people',available.person_count],['People with repeats',available.repeated])+
+  const role=target?(id===target[0]?'selected':'comparison'):'source';
+  const body=(target?small(role==='selected'?'Selected result':'Other source for comparison'):'')+
+  tag(j.screen)+' '+tag(scope.denominator)+' '+tag(available.local_group)+metrics(['Descriptor records',available.record_count],['Distinct people',available.person_count],['People with repeats',available.repeated])+
   (numeric?text('Numeric syntax · '+num(numeric.record_count)+' records in '+num(numeric.person_count)+' people.'):note('No numeric result count released. Descriptor availability alone cannot establish numeric coverage.'))+
   small(e(P.sourceNotes[s]))+
   groupsTable(rows.slice().sort((x,y)=>order.indexOf(x.group_value)-order.indexOf(y.group_value)),j.module)+
@@ -235,11 +277,12 @@ async function test(params){
   cite('aggregate-products',j.id+' / '+code+' / group shown')+
   (facets.length?'<h3>Independent breakdown · '+plain(facets[0].metric)+'</h3>'+
    table(['Group','Records','People','Specimen','Result type','Observed unit','Test name'],facets.map(r=>[plain(r.group_value),num(r.record_count),num(r.person_count),plain(r.specimen),plain(r.result_type),e(r.observed_unit)+' · '+plain(r.unit_status),plain(r.test_name)]))+
-   small('Frequency describes records per person. Do not combine these margins with result classes or infer intersections.')+
+   small((facets[0].metric==='scope'?'Observed categories may be unknown. They do not verify a specimen or stored unit. ':facets[0].metric==='year'?'People can repeat across years. ':'Frequency describes records per person. ')+'Do not combine these margins with result classes or infer intersections.')+
    cite('test-coverage',[s,j.field,code,facets[0].metric,'scope and group shown'].join(' / ')):small('No independent breakdown released for this descriptor.'))+
   links(chip('Open '+j.field,'field',{source:s,field:j.field}),chip('Assessment','check',{id:j.id}),chip('Source population','source',{source:s}));
-  html+=panel(s+' · '+j.field,body);
+  html+='<section class="panel" data-owner="'+role+'" data-code="'+e(code)+'" data-source="'+e(s)+'" data-field="'+e(j.field)+'" data-metric="'+e(facets[0]?.metric)+'"><h2>'+e(s+' · '+j.field)+'</h2>'+body+'</section>';
  }
+ html+=comparison;
  if(ref)for(const s of P.laboratories)if(!seen.has(s))html+=panel(s,text('No availability product released for this code. Absence does not establish non-use.')+sourceLink(s));
  return html;
 }
@@ -263,7 +306,7 @@ async function field(params){
   html+=panel('Documentary review',tag(w.queue)+' '+tag(d.definition_status)+text(e(d.definition))+facts([['Form phase',e(d.phase)],['Locator',e(d.locator)],['Revision',e(documentRef?.revision)],['Form codes',e(d.form_codes||'Unavailable')],['Stored evidence',plain(d.stored_evidence_status)],['Disposition',e(w.disposition)]])+note(e(w.reason))+cite('registry-definition-review',s+' / '+name));
  }
  for(const j of own.filter(x=>x.module==='bmi'))html+=panel('Direct field · result syntax',groupsTable(await load('group-'+jobs.indexOf(j)),j.module)+note('These results belong to the direct field only. Keep flowsheet measurements separate.'));
- if(own.length)html+=panel('Related checks',list(own.map(checkRow))+(own.some(x=>x.module==='availability')?links(chip('Inspect descriptors','tests',{source:s})):''));
+ if(own.length)html+=panel('Related checks',list(own.map(checkRow))+(own.some(x=>x.module==='availability'&&['screened','partial'].includes(x.screen))?links(chip('Inspect descriptors','tests',{source:s,field:name})):''));
  return html+panel('Meaning and limitations',facts([['Field type',e(f.column_type)],['Definition',plain(f.definition_status)],['Confidence',plain(f.confidence)],['Code family',plain(f.coding_system)],['Reference unit',e(f.reference_unit||'Unavailable')],['Stored unit',plain(f.stored_unit_status)],['Concept index',plain(f.concept_status)],['Sensitivity',f.is_sensitive==='TRUE'?'Protected metadata only':'Screened metadata'],['Time scope',plain(f.time_scope)],['Date meaning',e(f.date_meaning)],['Provenance',e(f.provenance)]])+note(e(f.barriers))+
  (P.dictionary?`<a href="${e(P.dictionary+href('field',{source:s,field:name}))}">Original field evidence</a>`:''));
 }
@@ -278,16 +321,42 @@ async function review(){
  [['queue','Review order',unique(rows,'queue')],['source','Registry',unique(rows,'source')],['status','Outcome',unique(rows,'status')],['decision','Definition',unique(rows,'decision')],['kind','Type',unique(rows,'kind')]]));
 }
 
+// Use the same three independent status messages for directory rows,
+// directly opened time views and the plain-text feasibility note.
+function timeLayers(s,jobs){
+ const readable=x=>x.replaceAll('_',' ');
+ function layer(key,label){
+  const j=jobs.find(x=>x.source===s.source_name&&x.field===s.date_column&&x.module===key);
+  if(!j)return {key,label,status:'unlisted',message:s.date_column?'No assessment listed':'No date selected'};
+  const message=[j.state,j.screen,j.denominator].map(readable).join(' · ');
+  const caution=key==='candidate_year'&&j.screen==='screened'?' · Year only. Day and month order unresolved.':'';
+  return {key,label,status:j.screen,message:message+caution};
+ }
+ const primary=s.year_evidence||(s.date_column?'Primary status unavailable':'No date selected');
+ return [{key:'primary',label:'Primary years',status:s.year_evidence||'unlisted',message:readable(primary)},
+         layer('annual','Supplementary annual'),layer('candidate_year','Candidate years')];
+}
+function timeSummary(s,layers){
+ return '<div data-time-source="'+e(s.source_name)+'">'+facts(layers.map(x=>[x.label,
+  '<span data-time-layer="'+x.key+'" data-status="'+e(x.status)+'">'+e(x.message)+'</span>']))+'</div>';
+}
 async function time(params){
- const name=params.get('source'), data=await load('sources');
+ const name=params.get('source'), data=await load('sources'), jobs=await load('jobs');
  const intro=head('Source coverage','Time & place','Dates can describe different events. A year range cannot establish continuous observation, a clinical index date or a joint time and region population.')+
  small('Annual checks · '+Object.entries(T.annualStates).map(([s,n])=>num(n)+' '+plain(s)).join(' · ')+'. Candidate years are assessed separately.')+
  links(...P.timeExamples.map(source=>chip(source,'time',{source})));
- if(!name)return withDirectory(intro,directory(data.rows.map(s=>({terms:[s.source_name,s.resource_label,s.date_column,s.date_meaning].join(' '),html:()=>row(a(s.source_name,'time',{source:s.source_name}),e(s.date_column||'No date selected')+' · '+e(s.regions_released||s.region_evidence),tag(s.year_evidence))})),[],'Select a source or date field'));
- const s=find(data.rows,x=>x.source_name===name), d=await load('time-'+X.sources.indexOf(name)), jobs=await load('jobs');
+ if(!name)return withDirectory(intro,directory(data.rows.map(s=>{
+  const layers=timeLayers(s,jobs);
+  return {terms:[s.source_name,s.resource_label,s.date_column,s.date_meaning,...layers.map(x=>x.message)].join(' '),
+   exact:s.source_name,html:()=>row(a(s.source_name,'time',{source:s.source_name}),
+    [s.date_column||'No date selected',s.regions_released||s.region_evidence].filter(Boolean).map(e).join(' · '),
+    timeSummary(s,layers))};
+ }),[],'Select a source, date field or status'));
+ const s=find(data.rows,x=>x.source_name===name), d=await load('time-'+X.sources.indexOf(name));
  const relevant=jobs.filter(j=>j.source===name&&['annual','candidate_year'].includes(j.module));
  const older=d.atlas_temporal_coverage_years.filter(r=>r.date_column===s.date_column), regions=d.atlas_spatial_region_counts;
- let html=intro+sourceNav(name)+panel(name, (s.date_column?fieldLink(name,s.date_column):'No date selected')+text(e(s.date_meaning))+
+ const layers=timeLayers(s,jobs);
+ let html=intro+sourceNav(name)+panel(name, (s.date_column?fieldLink(name,s.date_column):'No date selected')+text(e(s.date_meaning))+timeSummary(s,layers)+
  note('Clinical timing unverified. '+e(s.format_review)+' '+e(P.sourceNotes[name]))+small('Primary parser · '+e(s.parse_result||s.year_evidence))+cite('source-evidence',name));
  for(const job of relevant){
   const values=await load('group-'+jobs.indexOf(job));
@@ -295,13 +364,16 @@ async function time(params){
   const candidate=job.module==='candidate_year';
   const dated=values.filter(x=>years.includes(x.group_value)).reduce((sum,r)=>sum+Number(r.record_count),0);
   html+=panel((candidate?'Candidate years':'Supplementary annual evidence')+(years.length?' · '+years[0]+'–'+years.at(-1):''),
-  tag(job.screen)+' '+tag(job.denominator)+text(e(job.field))+
+  tag(job.state)+' '+tag(job.screen)+' '+tag(job.denominator)+text(e(job.field))+
   (years.length?text('<b>'+num(dated)+' records</b> across the released year groups. This counts records with a year, not distinct people.'):'')+
   (candidate?note('Year only. Day and month order and event timing remain unresolved. The primary parser result is unchanged.'):small('Missing year is a separate state. Repeated people can appear in more than one year.'))+
-  (values.length?yearChart(values,years)+groupsTable(values,job.module)+cite('aggregate-products',job.id+' / all / year or state shown'):small('No released year groups. Never infer zero observations.'))+a('Check assessment','check',{id:job.id}));
+  (values.length?yearChart(values,years)+groupsTable(values,job.module)+cite('aggregate-products',job.id+' / all / year or state shown'):small('No released year groups. Never infer zero observations.'))+cite('collection-outcomes',job.id)+a('Check assessment','check',{id:job.id}));
  }
- html+=panel('Primary year evidence',tag(s.year_evidence)+
- (older.length?table(['Year label','Records','Release'],older.map(r=>[e(r.year),num(r.n_rows),plain(r.count_privacy_status)]))+cite('atlas_temporal_coverage_years',name+' / '+s.date_column+' / year'):text('No usable years released by this parser.'))+
+ const primaryReason=!s.date_column?'No date selected for this source.':
+  /no[ _-]+usable/i.test(s.year_evidence)?'No usable years released by this parser.':
+  'No primary year rows released. Check the primary status and the separate supplementary assessments.';
+ html+=panel('Primary year evidence',tag(layers[0].message)+
+ (older.length?table(['Year label','Records','Release'],older.map(r=>[e(r.year),num(r.n_rows),plain(r.count_privacy_status)]))+cite('atlas_temporal_coverage_years',name+' / '+s.date_column+' / year'):text(primaryReason))+
  detail('Date quality and selection',table(['Field','State','Records'],d.atlas_date_quality_counts.map(r=>[e(r.date_column),plain(r.quality_state),num(r.n_rows)]))+table(['Dimension','Collection','Release'],d.atlas_coverage_status.map(r=>[plain(r.dimension),plain(r.collection_status),plain(r.release_status)]))+cite('atlas_date_quality_counts',name+' / '+s.date_column)+cite('atlas_coverage_status',name+' / column and dimension')));
  const remit=(await load('regions')).filter(r=>r.domain===s.domain);
  return html+panel('Regional evidence',tag(s.region_evidence)+text(e(s.regions_released||'No regional counts established here.'))+
@@ -332,9 +404,11 @@ async function relationships(params){
  if(pair.status==='published'){
   body+=metrics(['Shared people',pair.shared],['People on left',pair.people_left],['People on right',pair.people_right]);
   for(const side of ['left','right']){
-   const percent=Number(pair['coverage_'+side])*100;
-   body+=text(`<b>${e(pair[side])}</b> · ${num(pair.shared)} of ${num(pair['people_'+side])} people · <b>${percent.toFixed(2)}%</b>`)+
-    `<progress max="100" value="${percent}" aria-label="Coverage on ${side}"></progress>`;
+   const percent=Number(pair['coverage_'+side])*100, shown=percent.toFixed(2);
+   const boundary=Number(shown)===0&&Number(pair.shared)>0?'Positive, below display precision':
+    Number(shown)===100&&Number(pair['only_'+side])>0?'Below 100%, difference below display precision':'';
+   body+=text(`<b>${e(pair[side])}</b> · ${num(pair.shared)} of ${num(pair['people_'+side])} people · <b>${boundary||shown+'%'}</b>`);
+   if(!boundary)body+=`<progress max="100" value="${percent}" aria-label="Coverage on ${side}"></progress>`;
   }
   body+=note('This overlap cannot establish a shared clinical event or its sequence. Multiple records may belong to one person.');
  }else body+=note(pair.status==='requires_bridge'?'The demographics bridge is unverified. No overlap is available.':'Needs review. The required linkage has no published overlap. Do not infer it from another pair.');
@@ -353,10 +427,20 @@ async function studies(params){
  if(!key)return head('Study design','Worked studies','Use the evidence to plan a study and identify where further decisions are needed. No linked cohort or clinical effect has been estimated.')+
  list(guides.map((g,i)=>row(a(g.title,'studies',{study:g.key}),e(g.question),tag('Study '+(i+1)))))+links(chip('First visit','help',{page:'onboarding'}),chip('Check relationships','links'));
  const g=find(guides,r=>r.key===key),done=params.get('done')||'';
+ const sources=await load('sources'), jobs=await load('jobs');
+ const namedSources=unique(g.steps.flatMap(step=>step.links),'source');
+ const timing=namedSources.map(source=>{
+  const s=find(sources.rows,x=>x.source_name===source);
+  return {s,layers:timeLayers(s,jobs),source};
+ });
+ const timeNote=timing.length?['','Year evidence for explicitly named sources. Clinical timing remains unverified.',
+  ...timing.flatMap(({s,layers,source})=>[source+' · '+(s.date_column||'No date selected')+' · explore.html'+href('time',{source}),
+   ...layers.map(layer=>layer.label+' · '+layer.message)])]:[];
  const html=head('Worked study',g.title,g.question)+note('These are protocol proposals. Marking a step records your progress only. Clinical meaning and linkage permissions stay unchanged.')+
  g.steps.map((s,i)=>panel((i+1)+' · '+s.heading,text(e(s.body))+links(...s.links.map(l=>`<a class="chip" href="${e(studyRoute(l))}">${e(l.label)}</a>`))+
  (s.citations.length?detail('Evidence trail',s.citations.map(c=>small(e(c))).join('')):'')+
  `<label class="check"><input type="checkbox" ${done[i]==='1'?'checked':''}> Reviewed this step</label>`)).join('')+
+ (timing.length?detail('Year evidence for explicitly named sources',timing.map(({s,layers,source})=>a(source,'time',{source})+timeSummary(s,layers)).join('')):'')+
  panel('Feasibility note',text('Keep this note local. Use Copy only with a private clipboard and sync disabled. The relative link reopens these steps on this version of the atlas.')+
  `<textarea rows="9" readonly id="note" aria-label="Feasibility note"></textarea><div class="links"><button id="copy">Copy note</button><button id="save">Save note</button><a id="resume">Reopen checklist</a></div><p id="message" role="status"></p>`)+links(chip('All studies','studies'),chip('Worksheet and help','help'));
  return {html,bind(){
@@ -365,7 +449,7 @@ async function studies(params){
    const bits=checks.map(c=>c.checked?'1':'0').join(''),route=href('studies',{study:key,done:bits});
    history.replaceState(history.state,'',route);
    $('#resume').href='explore.html'+route;
-   $('#note').value=[g.title,g.question,'Local study proposal only. No person join authorised.',X.identity.join(' / '),'explore.html'+route,...g.steps.map((s,i)=>['',checks[i].checked?'[Reviewed]':'[Open]',s.heading,s.body,...s.citations,...s.links.map(l=>l.label+' · explore.html'+studyRoute(l))].join('\n'))].join('\n');
+   $('#note').value=[g.title,g.question,'Local study proposal only. No person join authorised.',X.identity.join(' / '),'explore.html'+route,...g.steps.map((s,i)=>['',checks[i].checked?'[Reviewed]':'[Open]',s.heading,s.body,...s.citations,...s.links.map(l=>l.label+' · explore.html'+studyRoute(l))].join('\n')),...timeNote].join('\n');
    $('#message').textContent=checks.filter(c=>c.checked).length+' of '+checks.length+' reviewed. Evidence gaps remain.';
   }
   checks.forEach(c=>c.onchange=update);update();

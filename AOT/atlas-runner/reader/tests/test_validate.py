@@ -155,10 +155,10 @@ class ScreenedEvidenceTests(unittest.TestCase):
         self.site = self.root / "sample"
         self.rows = _fixtures()
 
-    def check(self):
+    def check(self, *, vocabulary=VOCABULARY, prior_margins=None):
         make_site(self.site, self.rows)
         package.verify_tree(self.site, "public-manifest.json")
-        return validate(self.site, vocabulary=VOCABULARY)
+        return validate(self.site, vocabulary=vocabulary, prior_margins=prior_margins)
 
     def test_synthetic_projection_and_replay(self):
         tables = self.check()
@@ -306,6 +306,255 @@ class ScreenedEvidenceTests(unittest.TestCase):
         self.rows["test-coverage"][-1].update(metric="frequency", group_value="1", person_count=40)
         with self.assertRaises(ValueError):
             self.check()
+
+    def test_annual_person_complement_boundaries(self):
+        # Fifteen members attend only the first year. A varying number
+        # attend only the second and all other members attend both. There
+        # are ten extra visits in the second year. Each cell by itself is safe.
+        self.rows["aggregate-products"][0].update(record_count=90, share_of_eligible="0.5625")
+        self.rows["source-populations"][0]["repeated"] = 60
+        template = dict(self.rows["test-coverage"][0], metric="year")
+        for outside in (0, 1, 4, 5, 6):
+            with self.subTest(outside=outside):
+                self.rows["test-coverage"] = [
+                    dict(template, group_value="2041", record_count=55-outside, person_count=40-outside),
+                    dict(template, group_value="2042", record_count=35+outside, person_count=25),
+                ]
+                if 0 < outside < 5:
+                    with self.assertRaisesRegex(ValueError, "^Unsafe count or complement$"):
+                        self.check()
+                else:
+                    self.check()
+
+    def test_complete_two_year_overlap_boundaries(self):
+        template = dict(self.rows["test-coverage"][0], metric="year", record_count=40)
+        for overlap in (0,1,4,5):
+            with self.subTest(overlap=overlap):
+                self.rows["test-coverage"] = [
+                    dict(template, group_value="2041", person_count=20+overlap),
+                    dict(template, group_value="2042", person_count=20)]
+                if 0 < overlap < 5:
+                    with self.assertRaisesRegex(ValueError, "^Unsafe two-group support$"):
+                        self.check()
+                else:
+                    self.check()
+
+    def test_annual_feasibility_without_summing_distinct_people(self):
+        template = dict(self.rows["test-coverage"][0], metric="year", record_count=40)
+        for sizes, valid in (((20, 20), True), ((25, 25), True), ((15, 20), False), ((20, 15), False)):
+            with self.subTest(sizes=sizes):
+                self.rows["test-coverage"] = [
+                    dict(template, group_value=str(year), person_count=p)
+                    for year, p in enumerate(sizes, 2041)
+                ]
+                if valid:
+                    self.check()
+                else:
+                    with self.assertRaisesRegex(ValueError, "^Impossible annual person coverage$"):
+                        self.check()
+        # Too many memberships across two years for so few repeaters.
+        self.rows["source-populations"][0]["repeated"] = 50
+        self.rows["aggregate-products"][0]["repeated"] = 20
+        self.rows["test-coverage"] = [dict(template, group_value=y, person_count=35)
+                                      for y in ("2041", "2042")]
+        with self.assertRaisesRegex(ValueError, "^Impossible annual person coverage$"):
+            self.check()
+
+    def test_frequency_singleton_and_repeater_reconciliation(self):
+        self.rows["source-populations"][0]["repeated"] = 60
+        owner = self.rows["aggregate-products"][0]
+        owner["repeated"] = 30
+        # A single multi-visit bucket cannot include the owner's singletons.
+        with self.assertRaisesRegex(ValueError, "^Frequency partition disagrees with repeat support$"):
+            self.check()
+        template = self.rows["test-coverage"][0]
+        self.rows["test-coverage"] = [
+            dict(template, group_value=b, person_count=p, record_count=n)
+            for b, p, n in (("5_plus", 5, 25), ("1", 15, 15), ("2_to_4", 20, 40))
+        ]
+        # Record and person totals reconcile, but the split still disagrees.
+        with self.assertRaisesRegex(ValueError, "^Frequency partition disagrees with repeat support$"):
+            self.check()
+        owner["repeated"] = 25
+        self.check()
+        self.rows["test-coverage"].pop(1)
+        self.rows["test-coverage"][1]["record_count"] = 55
+        with self.assertRaisesRegex(ValueError, "^Frequency partition disagrees with repeat support$"):
+            self.check()
+
+    def test_complete_breakdown_bounds_repeat_support(self):
+        template = self.rows["test-coverage"][0]
+        # All members repeat. If membership totals are already exact, a
+        # singleton in either group cannot be rescued by the other group.
+        for metric in ("year", "scope"):
+            for parts, valid in ((((30, 30), (50, 10)), False), (((60, 30), (20, 10)), True)):
+                with self.subTest(metric=metric, parts=parts):
+                    self.rows["test-coverage"] = [
+                        dict(template, metric=metric, record_count=n, person_count=p,
+                             group_value=str(2040+i) if metric == "year" else "observed_category",
+                             observed_unit="fictional" if i and metric == "scope" else "unavailable",
+                             unit_status="observed_unverified" if i and metric == "scope" else "unresolved")
+                        for i, (n, p) in enumerate(parts)
+                    ]
+                    if valid:
+                        self.check()
+                    else:
+                        with self.assertRaisesRegex(ValueError, "^Impossible (annual person coverage|scope repeat support)$"):
+                            self.check()
+        # Repetition across years can supply all, some or too few of the
+        # required repeaters without a repeat within the first year.
+        for parts, valid in ((((40, 40), (40, 40)), True), (((50, 35), (30, 25)), True),
+                             (((30, 30), (50, 20)), False)):
+            with self.subTest(years=parts):
+                self.rows["test-coverage"] = [dict(template, metric="year", group_value=str(2040+i),
+                                                   record_count=n, person_count=p)
+                                              for i, (n, p) in enumerate(parts)]
+                if valid:
+                    self.check()
+                else:
+                    with self.assertRaisesRegex(ValueError, "^Impossible annual person coverage$"):
+                        self.check()
+
+    def test_complete_recording_and_syntax_partitions(self):
+        self.rows["test-coverage"] = []
+        self.rows["source-populations"][0]["repeated"] = 60
+        base = self.rows["aggregate-products"][:]
+
+        def part(group, n, p, r):
+            return dict(base[0], group_value=group, record_count=n, person_count=p,
+                        repeated=r, share_of_eligible=str(n/160))
+
+        for repeats, left, right, valid in (
+            (40, (40, 15, 15), (40, 15, 15), False),  # Insufficient union
+            (40, (40, 20, 10), (40, 20, 10), False),  # Too few repeaters
+            (20, (60, 30, 30), (20, 10, 10), False),  # Too many in one group
+            (40, (40, 40, 0), (40, 40, 0), True),     # Repeats only across groups
+            (40, (40, 20, 20), (40, 20, 20), True),   # All repeats within groups
+        ):
+            base[0]["repeated"] = repeats
+            for syntax in (False, True):
+                with self.subTest(repeats=repeats, left=left, right=right, syntax=syntax):
+                    additions = ([part("recorded", 80, 40, repeats), part("numeric", *left),
+                                  part("parsed", *left), part("invalid", *right)] if syntax else
+                                 [part("recorded", *left), part("missing", *right)])
+                    self.rows["aggregate-products"] = base + additions
+                    if valid:
+                        self.check()
+                    else:
+                        with self.assertRaisesRegex(ValueError, "^Impossible nested person or repeat support$"):
+                            self.check()
+
+    def test_complete_source_partition_requires_population_support(self):
+        for module in ("annual", "candidate_year"):
+            self.rows = _fixtures()
+            candidate = module == "candidate_year"
+            self.rows["collection-outcomes"].append(dict(
+                self.rows["collection-outcomes"][0], id="calendar", module=module, field="When",
+                review="diagnostic_only" if candidate else "timing_unconfirmed", unit_decision="not_applicable",
+                basis="descriptive_date_only", screen="screened"))
+            products = self.rows["aggregate-products"]
+            products.append(dict(
+                products[0], id="calendar", descriptor="all", group_value="2041",
+                terminology="not_applicable", local_group="not_applicable", share_of_eligible="1",
+                record_count=160, basis="candidate_year_only" if candidate else "source_records_and_distinct_people"))
+            for people, repeated in ((40, 40), (80, 60), (80, 80)):
+                with self.subTest(module=module, people=people, repeated=repeated):
+                    products[-1].update(person_count=people, repeated=repeated)
+                    if (people, repeated) == (80, 80):
+                        self.check()
+                    else:
+                        with self.assertRaisesRegex(ValueError, "^Impossible nested person or repeat support$"):
+                            self.check()
+
+    def test_withheld_result_channel_cannot_borrow_owner(self):
+        jobs, operations = self.rows["collection-outcomes"], self.rows["measurement-operations"]
+        jobs.append(dict(jobs[0], id="held", field="When", screen="withheld_sibling"))
+        operations.append(dict(operations[0], value_column="When"))
+        self.check()
+        child = self.rows["test-coverage"][0]
+        child["value_column"] = "When"
+        with self.assertRaisesRegex(ValueError, "^Test breakdown without an owner$"):
+            self.check()
+        self.rows["aggregate-products"].append(dict(self.rows["aggregate-products"][0], id="held"))
+        with self.assertRaisesRegex(ValueError, "^Product inventory and release decisions disagree$"):
+            self.check()
+        jobs[-1]["screen"] = "screened"
+        with self.assertRaisesRegex(ValueError, "^Multiple representations for one descriptor$"):
+            self.check()
+
+    def test_nested_partition_cannot_supply_a_second_margin(self):
+        products = self.rows["aggregate-products"]
+        products.extend([
+            dict(products[0], group_value="recorded", record_count=60, person_count=30,
+                 repeated=30, share_of_eligible="0.375"),
+            dict(products[0], group_value="missing", record_count=20, person_count=10,
+                 repeated=10, share_of_eligible="0.125"),
+        ])
+        with self.assertRaisesRegex(ValueError, "^Overlapping nested partitions$"):
+            self.check()
+        self.rows["test-coverage"] = []
+        self.check()
+        self.rows["aggregate-products"] = products[:3] + [
+            dict(products[0], group_value="recorded", repeated=30)]
+        with self.assertRaisesRegex(ValueError, "^Identical record sets disagree on person support$"):
+            self.check()
+
+    def test_linked_population_has_no_whole_source_breakdown(self):
+        route = "direct_linked_only_aggregate_counts_only"
+        self.rows["source-evidence"][0]["key_status"] = route
+        for row in self.rows["field-evidence"][:2]:
+            row["key_status"] = route
+        self.rows["source-populations"][0].update(denominator="linked_only", eligible=120,
+                                                  excluded=40, repeated=40)
+        self.rows["measurement-operations"][0].update(denominator="linked_only", eligible_records=120,
+                                                       excluded_records=40, coverage_pct=75)
+        self.rows["collection-outcomes"][0]["denominator"] = "linked_only"
+        self.rows["aggregate-products"][0].update(scope="linked_only", share_of_eligible="0.666667")
+        with self.assertRaisesRegex(ValueError, "^Wrong test scope$"):
+            self.check()
+        self.rows["test-coverage"] = []
+        self.check()
+
+    def test_distinct_specimens_are_never_one_time_or_frequency_partition(self):
+        vocabulary = dict(VOCABULARY, specimen={"leaf", "wood"})
+        template = self.rows["test-coverage"][0]
+        for metric, labels in (("year", ("2040", "2041")), ("frequency", ("2_to_4", "2_to_4")),
+                               ("scope", ("observed_category", "observed_category"))):
+            with self.subTest(metric=metric):
+                self.rows["test-coverage"] = [
+                    dict(template, metric=metric, group_value=value, specimen=specimen,
+                         person_count=20, record_count=40)
+                    for specimen, value in zip(("leaf", "wood"), labels)
+                ]
+                if metric == "scope":
+                    self.check(vocabulary=vocabulary)
+                else:
+                    with self.assertRaisesRegex(ValueError, "^Multiple scopes in a single test partition$"):
+                        self.check(vocabulary=vocabulary)
+
+    def test_prior_margin_bounds_and_exact_comparability(self):
+        old = {r["table_name"]: {key: r[key] for key in ("route", "denominator", "eligible", "excluded", "people")}
+               for r in self.rows["source-populations"]}
+        self.check(prior_margins=old)
+        for field in ("eligible", "excluded", "people"):
+            for delta in (-5, -4, 1, 5):
+                with self.subTest(field=field, delta=delta):
+                    source = "oak" if field == "excluded" else "Oak"
+                    changed = dict(old[source])
+                    changed[field] += delta
+                    prior = {**old, source: changed}
+                    if abs(delta) >= 5:
+                        self.check(prior_margins=prior)
+                    else:
+                        with self.assertRaisesRegex(ValueError, "^Unsafe count or complement$"):
+                            self.check(prior_margins=prior)
+        for prior in ({}, {"oak": old["oak"]}, dict(old, oak=old["Oak"]),
+                      dict(old, oak=dict(old["oak"], route="indirect")),
+                      dict(old, Oak=dict(old["Oak"], people=None)),
+                      dict(old, Oak=dict(old["Oak"], excluded=False))):
+            with self.subTest(invalid=True), self.assertRaises(ValueError) as error:
+                self.check(prior_margins=prior)
+            self.assertNotRegex(str(error.exception), r"[0-9]|[Oo]ak")
 
     def test_registry_release_and_holds(self):
         summary = self.rows["registry_field_summaries"][0]

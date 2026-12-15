@@ -5,6 +5,9 @@ import re
 from .package import write, require, encode
 
 SIZE = 220000
+# These compact lookup codes travel with each index, never as inferred defaults.
+TEST_CLASSES = ("matched", "outside_local_group", "not_applicable")
+TEST_METRICS = ("", "frequency", "scope", "year")
 KEYS = {
     "source-evidence": "source_name", "field-evidence": "source_name column_name",
     "resource-guide": "id", "unassigned-sources": "source",
@@ -32,57 +35,8 @@ DOWNLOADS = [
 
 
 def catalogue(t):
-    m = t["public-manifest"]
-    source_files = {f["path"]: f for f in m["files"]}
-    tables = {}
-    counts = set(("n_rows n_cols records eligible excluded people repeated record_count person_count "
-                  "shared only_left only_right people_left people_right denominator_n n_valid n_missing "
-                  "n_conflicting n_unrecognised n_available distinct_people eligible_records "
-                  "excluded_records counted_rows").split())
-    fractions = {"coverage_left", "coverage_right", "share_of_eligible"}
-    percentages = {"pct_available", "pct_missing", "pct_rows", "coverage_pct"}
-    def field_type(name):
-        if name in counts:
-            return "nonnegative integer"
-        if name in fractions:
-            return "fraction"
-        if name in percentages:
-            return "percentage"
-        if name in {"category_counts_json","numeric_groups_json"}:
-            return "JSON array"
-        return "text"
-    for stem, keys in KEYS.items():
-        rows = t[stem]
-        filename = "downloads/" + stem + ".csv"
-        if keys:
-            index(rows, *keys.split())
-        tables[stem] = dict(file=filename, sha256=source_files[filename]["sha256"], rows=len(rows),
-                            identity=keys.split(), columns=list(rows[0]) if rows else [],
-                            types={key:field_type(key) for key in rows[0]} if rows else {},
-                            states={key:sorted(set(row[key] for row in rows)) for key in
-                                    ("state","screen","summary_status","route","status","denominator",
-                                     "unit_status","scope","metric","release_status","definition_status")
-                                    if rows and key in rows[0]},
-                            grain="Exact identity" if keys else "File row only. Repeated source-level privacy context.")
-    return dict(version=1, run=m["run_id"], build=m["build_id"], tables=tables, contract=t["rebuild-contract"],
-                rules={"namespace": "One verified return. Use exact logical source and column spelling.",
-                       "missing": "An empty cell is unavailable. Never coerce it to zero.",
-                       "records": "Counts refer to the displayed scope. No population addition or intersection.",
-                       "relationship": "Coverage is directional. No study join is authorised.",
-                       "encoding": "Finite syntax only. A token does not establish a clinical event.",
-                       "shares": "Rounded fraction of eligible source records, including for a year.",
-                       "numeric": "Parsing does not confirm units or clinical meaning.",
-                       "types": "CSV stored as UTF-8 text. Types describe nonblank cells only. A text key preserves leading zeroes.",
-                       "repeat": "People with two or more eligible records in the exact displayed scope.",
-                       "status": "State describes assessment and screen governs release. Observed states are inventory only."},
-                joins=[["aggregate-products.id","collection-outcomes.id"],
-                       ["source-populations.table_name","source-evidence.source_name"],
-                       ["field-evidence.source_name","source-evidence.source_name"],
-                       ["test-coverage.(table_name,value_column,descriptor)",
-                        "collection-outcomes.(source,field) + aggregate-products.descriptor, availability only"],
-                       ["relationship-coverage.(left,right)","resource-guide.id, ordered"],
-                       ["registry_field_summaries.(table_name,source_column)",
-                        "registry-definition-review.(table_name,source_column)"]])
+    from .contract import describe
+    return describe(t)
 
 
 def select(row, names):
@@ -186,6 +140,7 @@ def project(t, site, profile, guides, help_text, synonyms):
                         resources=resources, unassigned=t["unassigned-sources"]))
     send("jobs", checks)
     send("job-list", [select(j, "source field id state") if j["state"]=="field_absent"
+                      else select(j, "source field") if j["module"] == "availability"
                       else {"source":j["source"]} for j in checks])
     send("source-list",[select(s,"source_name resource_label domain role source_status alias_of row_grain") for s in sources])
     send("population",population)
@@ -205,7 +160,6 @@ def project(t, site, profile, guides, help_text, synonyms):
     for r in t["test-coverage"]:
         breakdown[r["table_name"], r["value_column"], r["descriptor"]].append(slim(r))
     tests = defaultdict(list)
-    primary = {}
     n_products = n_facets = 0
     for i, job in enumerate(checks):
         items = products[job["id"]]
@@ -218,7 +172,6 @@ def project(t, site, profile, guides, help_text, synonyms):
             facets = breakdown.pop(owner, [])
             n_facets += len(facets)
             tests[code].append([i,[slim(x) for x in values],facets])
-            primary[code] = values[0]["local_group"]
     require(not breakdown and n_facets == len(t["test-coverage"]) and
             n_products == len(t["aggregate-products"]), "Lost product or test row")
     test_index, bucket, page, weight = [], [], 0, 0
@@ -233,8 +186,15 @@ def project(t, site, profile, guides, help_text, synonyms):
             bucket, page, weight = [], page+1, 0
         weight += charge
         bucket.append(record)
-        test_index.append([code,label,page,[x[0] for x in owners],primary[code],
-                           sorted({r["metric"] for _,_,rows in owners for r in rows}),
+        # All three arrays share owner order. Each job identifies exactly one
+        # source and result field. A missing breakdown belongs to that owner.
+        classes, metrics = [], []
+        for _, products_for_owner, facets in owners:
+            classes.append(TEST_CLASSES.index(products_for_owner[0]["local_group"]))
+            kinds = {r["metric"] for r in facets}
+            require(len(kinds) <= 1, "Multiple breakdown metrics per owner")
+            metrics.append(TEST_METRICS.index(next(iter(kinds), "")))
+        test_index.append([code,label,page,[x[0] for x in owners],classes,metrics,
                            ref["system"] if ref else "", ref["label_da"] if ref else ""])
     if bucket:
         send("test-"+str(page),bucket)
@@ -249,7 +209,7 @@ def project(t, site, profile, guides, help_text, synonyms):
                   populations=len(population), groups=n_products, metrics=n_facets,
                   references=len(references), tests=len(tests), registered=len(states),
                   decisions=Counter(j["screen"] for j in checks), states=Counter(j["state"] for j in checks))
-    labs = [r for r in test_index if r[4] != "not_applicable"]
+    labs = [r for r in test_index if any(TEST_CLASSES[v] != "not_applicable" for v in r[4])]
     channels=[]
     for j in checks:
         if j["module"] != "availability":
@@ -264,11 +224,14 @@ def project(t, site, profile, guides, help_text, synonyms):
     totals["sourceStates"]=Counter(x["source_status"] for x in sources)
     totals["annualStates"]=Counter(x["screen"] for x in checks if x["module"]=="annual")
     totals["linked"]=sum(r["denominator"]=="linked_only" for r in population.values())
-    totals.update(labCodes=len(labs), labPairs=sum(len(x[3]) for x in labs),
-                  overlap=sum(len(x[3])==len(profile["laboratories"]) for x in labs),
-                  localCodes=sum(x[4]=="matched" for x in labs),
+    lab_sources = set(profile["laboratories"])
+    by_code = [{checks[i]["source"] for i in x[3]} & lab_sources for x in labs]
+    totals.update(labCodes=len(labs), labPairs=sum(len(s) for s in by_code),
+                  overlap=sum(s == lab_sources for s in by_code),
+                  localCodes=sum(TEST_CLASSES.index("matched") in x[4] for x in labs),
                   dictionarySize=next(x["value"] for x in t["npu_dictionary_summary"] if x["metric"]=="dictionary_codes"))
     meta = dict(identity=build, totals=totals, sources=names, downloads=DOWNLOADS,
+                testClasses=TEST_CLASSES, testMetrics=TEST_METRICS,
                 fieldStep=field_step, fields=field_parts, tests=test_parts, references=reference_parts,
                 contract=t["rebuild-contract"], profile=profile, outcomes=m["outcomes"])
     write(site/"reader-index.js","window.evidenceIndex="+encode(meta)+";\n")
