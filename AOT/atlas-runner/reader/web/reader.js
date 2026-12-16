@@ -1,6 +1,9 @@
 (()=>{
 'use strict';
 const X=window.evidenceIndex, P=X.profile, T=X.totals, main=document.querySelector('main');
+const locked=X.decision.state!=='approved';
+const restriction='Private review only · '+(X.decision.disclosure_hold?'Disclosure hold':'Release unconfirmed')+' · Do not distribute';
+if(!locked)document.querySelector('#documents').innerHTML='<a href="reader-manifest.json">Reader manifest</a> · <a href="catalogue.json">Metadata catalogue</a> · ';
 const tabs={find:'Search',sources:'Sources',tests:'Tests & vitals',time:'Time & place',links:'Linkage',checks:'Checks',review:'Registry review',studies:'Studies',help:'Help'};
 const $=q=>document.querySelector(q);
 const e=x=>String(x??'').replace(/[<>"'&]/g,c=>({'<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;','&':'&amp;'}[c]));
@@ -20,7 +23,7 @@ const row=(link,info='',side='')=>`<div class="row"><div>${link}${info?text(info
 const list=arr=>arr.length?`<div class="list">${arr.join('')}</div>`:small('No matches in this selection. Try another term or clear the filters.');
 const detail=(label,body)=>`<details><summary>${e(label)}</summary>${body}</details>`;
 const table=(cols,rows)=>rows.length?`<div class="scroll" tabindex="0" role="region" aria-label="${e(cols.join(', '))}"><table><thead><tr>${cols.map(k=>`<th scope="col">${e(k)}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr>${r.map(v=>`<td>${v}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`:'';
-const cite=(file,key)=>detail('Evidence · '+file+'.csv',text(`<code>${e(key)}</code>`)+small(X.identity.slice(0,2).map(e).join(' · '))+`<a href="downloads/${file}.csv" download>Original screened file</a>`);
+const cite=(file,key)=>detail('Evidence · '+file+'.csv',text(`<code>${e(key)}</code>`)+small(X.identity.slice(0,2).map(e).join(' · '))+(locked?small('File restricted to independent review.'):`<a href="downloads/${file}.csv" download>Original screened file</a>`));
 const sourceLink=s=>a(s,'source',{source:s}), fieldLink=(s,f,title)=>a(title||f,'field',{source:s,field:f});
 const feature=()=>links(...P.featured.map(x=>chip(...x)));
 const getSource=s=>{if(!X.sources.includes(s))throw Error();return s};
@@ -49,10 +52,22 @@ function load(key){
  return pending.get(key);
 }
 const all=async keys=>(await Promise.all(keys.map(load))).flat();
-const norm=x=>String(x??'').toLowerCase().normalize('NFD').replace(/\p{M}/gu,'').replaceAll('ø','o').replace(/[^a-z0-9]+/g,' ').trim();
+const norm=x=>String(x??'').toLowerCase().normalize('NFD').replace(/\p{M}/gu,'').replaceAll('ø','o').replaceAll('æ','ae').replace(/[^a-z0-9]+/g,' ').trim();
 const matcher=q=>{const words=norm(q).split(' ');return x=>words.every(w=>x.includes(w))};
 const sourceMenu=['source','Source',X.sources.slice().sort()];
 const unique=(arr,key)=>[...new Set(arr.map(x=>x[key]).filter(Boolean))].sort();
+function hintPanel(hint,view){
+ if(!hint)return '';
+ const controls=hint.links.map(([label,route,target])=>{
+  if(route==='vitals')return chip(label,'tests',{source:P.vitalSource});
+  if(route==='studies')return chip(label,route,{study:target});
+  return chip(label,route,{q:target});
+ });
+ const type=view==='reference'?'Reference only':'Search guidance';
+ return '<section class="search-hint" aria-label="Search guidance">'+tag(type)+'<h2>'+e(hint.title)+'</h2>'+
+  text(e(hint.body))+(controls.length?links(...controls):'')+
+  small('Search suggestions cannot establish an observation or a clinical mapping.')+'</section>';
+}
 function directory(entries,filters=[],placeholder='Search this view'){
  return {html:`<div class="toolbar"><label>${e(placeholder)}<input type="search" id="query" autocomplete="off" spellcheck="false" maxlength="160"></label>${filters.map(([k,label,options])=>`<label>${e(label)}<select id="${e(k)}"><option value="">All</option>${options.map(x=>`<option value="${e(x)}">${plain(x)}</option>`).join('')}</select></label>`).join('')}<button id="clear" type="button">Clear</button></div><div id="results"></div>`,
  bind(params,view){
@@ -65,21 +80,28 @@ function directory(entries,filters=[],placeholder='Search this view'){
   });
   const items=entries.map(x=>({...x,terms:norm(x.terms),exact:norm(x.exact)}));
   function display(start=0,move=false){
-   const q=norm(search.value), matches=matcher(q);
+   const q=norm(search.value);
+   const hint=q&&['find','tests','reference'].includes(view)&&P.discovery?.find(h=>h.queries.some(t=>norm(t)===q));
+   const needles=hint?hint.terms.map(norm):[q], terms=needles.map(matcher);
+   const matches=(value,exact)=>exact===q||terms.some(match=>match(value));
    const accepts=r=>controls.every(([k,c])=>!c.value||r[k]===c.value);
    const filtered=[];
    for(const r of items){
     if(!r.owners){
-     if(matches(r.terms)&&accepts(r))filtered.push(r);
+     if(matches(r.terms,r.exact)&&accepts(r))filtered.push(r);
      continue;
     }
     // Keep a single result per descriptor. Every visible owner must pass
     // the whole query, including the source, class and breakdown together.
-    const selected=r.owners.filter(x=>accepts(x)&&matches(x.terms));
+    const selected=r.owners.filter(x=>accepts(x)&&matches(x.terms,r.exact));
     if(selected.length)filtered.push({...r,html:()=>r.html(selected)});
    }
    if(q)filtered.sort((a,b)=>score(b)-score(a));
-   function score(x){return (x.exact===q?100:x.exact.startsWith(q)?30:0)+(x.boost||0)}
+   function score(x){
+    const title=norm(x.heading);
+    const rank=hint&&x.heading?(needles.includes(title)?70:needles.some(n=>title.startsWith(n+' '))?38:0):0;
+    return (x.exact===q?300:x.exact.startsWith(q)&&!hint?30:0)+rank+(x.boost||0);
+   }
    const page=start>=filtered.length||!Number.isSafeInteger(start)||start<0?0:start;
    const update=new URLSearchParams();
    for(const [key,c] of controls)if(c.value)update.set(key,c.value);
@@ -87,12 +109,17 @@ function directory(entries,filters=[],placeholder='Search this view'){
    if(view==='reference')update.set('full','1');
    if(page)update.set('start',page);
    history.replaceState(history.state,'','#'+view+(update.size?'?'+update:''));
-   out.innerHTML=`<div class="pager"><span role="status">${num(filtered.length)} matches${filtered.length?` · ${page+1}–${Math.min(filtered.length,page+20)}`:''}</span><div><button id="previous" ${page?'':'disabled'}>Previous</button> <button id="next" ${page+20<filtered.length?'':'disabled'}>Next</button></div></div>`+list(filtered.slice(page,page+20).map(x=>x.html()));
+   out.innerHTML=hintPanel(hint,view)+`<div class="pager"><span role="status">${num(filtered.length)} matches${filtered.length?` · ${page+1}–${Math.min(filtered.length,page+20)}`:''}</span><div><button id="previous" ${page?'':'disabled'}>Previous</button> <button id="next" ${page+20<filtered.length?'':'disabled'}>Next</button></div></div>`+(hint&&!filtered.length?small('No direct matches in this selection. The links above open separate searches or guidance.'):list(filtered.slice(page,page+20).map(x=>x.html())));
    $('#previous').onclick=()=>display(page-20,true);$('#next').onclick=()=>display(page+20,true);
    if(move)search.focus();
   }
   search.oninput=()=>display();
-  search.onkeydown=ev=>{if(ev.key==='Enter')out.querySelector('a')?.click()};
+  search.onkeydown=ev=>{
+   if(ev.key!=='Enter')return;
+   ev.preventDefault();
+   const first=out.querySelector('.list a'),choice=out.querySelector('.search-hint a');
+   if(choice&&!first)choice.focus();else first?.click();
+  };
   controls.forEach(([,c])=>c.onchange=()=>display());
   $('#clear').onclick=()=>{controls.forEach(([,c])=>c.value='');search.value='';display(0,true)};
   display(Number(params.get('start')||0));
@@ -149,7 +176,7 @@ function testItems(index,jobs){
    return {source,field,local,metric,kind:'Measurement',
     terms:norm([code,label,system,da,P.aliases[code],source,field].join(' '))};
   });
-  return {owners,exact:code,boost:10,html:selected=>{
+  return {owners,exact:code,heading:label,boost:10,html:selected=>{
    const {source,field,metric}=selected[0];
    const args=selected.length===1||selected.length<owners.length?{code,source,field,...(metric?{metric}:{})}:{code};
    const lines=selected.map(x=>e(x.source+' · '+x.field)+' '+tag(x.metric||'Availability')).join('<br>');
@@ -159,7 +186,7 @@ function testItems(index,jobs){
 }
 async function search(params){
  const rows=await all(X.fields), data=await load('source-list'), jobs=await load('job-list');
- const items=rows.map(([i,col,title,terms,status])=>({source:X.sources[i],kind:'Field',exact:col,terms:[X.sources[i],col,title,terms].join(' '),boost:status==='published'?20:0,
+ const items=rows.map(([i,col,title,terms,status])=>({source:X.sources[i],kind:'Field',exact:col,heading:title,terms:[X.sources[i],col,title,terms].join(' '),boost:status==='published'?20:0,
  html:()=>row(fieldLink(X.sources[i],col,title||col),e(X.sources[i]+'.'+col)+' · '+e(terms||'Exact field'),tag(status||'Field'))}));
  const other=jobs.filter(j=>j.state==='field_absent').map(j=>({exact:j.field,source:j.source,kind:'Absent identity',boost:-150,terms:j.source+' '+j.field,
  html:()=>row(a(j.field,'check',{id:j.id}),e(j.source)+' · No field profile. Never substitute by name.',tag(j.state))}));
@@ -237,7 +264,7 @@ async function reference(params){
  const intro=head('Terminology','Reference dictionary','These are reference definitions only. Search by name, code, system or unit. Open a released descriptor separately to check use.')+links(chip('Released descriptors','tests'));
  if(!params.has('q')&&!params.has('start')&&!params.has('full'))return intro+panel('Full reference search',text(num(T.references)+' entries · opens the complete local index on request.')+chip('Load reference index','reference',{full:'1'}));
  const refs=await all(X.references), released=new Set((await load('locator')).map(r=>r[0]));
- return withDirectory(intro,directory(refs.map(([code,label,system,unit,da])=>({terms:[code,label,system,unit,da].join(' '),exact:code,html:()=>row(e(code)+' · '+e(label),e([da,system,unit].filter(Boolean).join(' · '))+' · Reference only',released.has(code)?chip('Released evidence','test',{code}):tag('No released descriptor'))})),[],'Search reference definitions'));
+ return withDirectory(intro,directory(refs.map(([code,label,system,unit,da])=>({heading:label,terms:[code,label,system,unit,da].join(' '),exact:code,html:()=>row(e(code)+' · '+e(label),e([da,system,unit].filter(Boolean).join(' · '))+' · Reference only',released.has(code)?chip('Released evidence','test',{code}):tag('No released descriptor'))})),[],'Search reference definitions'));
 }
 async function test(params){
  const code=params.get('code');
@@ -441,18 +468,19 @@ async function studies(params){
  (s.citations.length?detail('Evidence trail',s.citations.map(c=>small(e(c))).join('')):'')+
  `<label class="check"><input type="checkbox" ${done[i]==='1'?'checked':''}> Reviewed this step</label>`)).join('')+
  (timing.length?detail('Year evidence for explicitly named sources',timing.map(({s,layers,source})=>a(source,'time',{source})+timeSummary(s,layers)).join('')):'')+
- panel('Feasibility note',text('Keep this note local. Use Copy only with a private clipboard and sync disabled. The relative link reopens these steps on this version of the atlas.')+
- `<textarea rows="9" readonly id="note" aria-label="Feasibility note"></textarea><div class="links"><button id="copy">Copy note</button><button id="save">Save note</button><a id="resume">Reopen checklist</a></div><p id="message" role="status"></p>`)+links(chip('All studies','studies'),chip('Worksheet and help','help'));
+ panel('Feasibility note',text(locked?'Review on screen only. Copy, save and print are restricted.': 'Keep this note local. Use Copy only with a private clipboard and sync disabled. The relative link reopens these steps on this version of the atlas.')+
+ `<textarea rows="9" readonly id="note" aria-label="Feasibility note"></textarea><div class="links">${locked?'':'<button id="copy">Copy note</button><button id="save">Save note</button>'}<a id="resume">Reopen checklist</a></div><p id="message" role="status"></p>`)+links(chip('All studies','studies'),chip('Worksheet and help','help'));
  return {html,bind(){
   const checks=Array.from(main.querySelectorAll('input[type=checkbox]'));
   function update(){
    const bits=checks.map(c=>c.checked?'1':'0').join(''),route=href('studies',{study:key,done:bits});
    history.replaceState(history.state,'',route);
    $('#resume').href='explore.html'+route;
-   $('#note').value=[g.title,g.question,'Local study proposal only. No person join authorised.',X.identity.join(' / '),'explore.html'+route,...g.steps.map((s,i)=>['',checks[i].checked?'[Reviewed]':'[Open]',s.heading,s.body,...s.citations,...s.links.map(l=>l.label+' · explore.html'+studyRoute(l))].join('\n')),...timeNote].join('\n');
+   $('#note').value=[...(locked?[restriction,'For local evidence review · '+X.decision.decision_sha256]:[]),g.title,g.question,'Local study proposal only. No person join authorised.',X.identity.join(' / '),'explore.html'+route,...g.steps.map((s,i)=>['',checks[i].checked?'[Reviewed]':'[Open]',s.heading,s.body,...s.citations,...s.links.map(l=>l.label+' · explore.html'+studyRoute(l))].join('\n')),...timeNote].join('\n');
    $('#message').textContent=checks.filter(c=>c.checked).length+' of '+checks.length+' reviewed. Evidence gaps remain.';
   }
   checks.forEach(c=>c.onchange=update);update();
+  if(locked)return;
   $('#copy').onclick=async()=>{try{await navigator.clipboard.writeText($('#note').value);$('#message').textContent='Copied. Keep this note local.'}catch{$('#note').select();$('#message').textContent='The browser blocked clipboard access. Press Ctrl+C to copy the selection.'}};
   $('#save').onclick=()=>{
    const url=URL.createObjectURL(new Blob([$('#note').value],{type:'text/plain;charset=utf-8'}));
@@ -462,8 +490,8 @@ async function studies(params){
 }
 async function help(params){
  const files=await load('help'), page=params.get('page')==='onboarding'?'onboarding':'manual';
- const html=head('Using this atlas','Help and onboarding')+links(chip('First visit','help',{page:'onboarding'}),chip('Reader manual','help',{page:'manual'}),chip('Try a study','studies'),chip('Download evidence','downloads'))+
- `<label>Find a section<input type="search" id="manual-filter" autocomplete="off"></label><article id="manual" class="panel"></article><a download href="${page}.txt">Save plain text</a>`;
+ const html=head('Using this atlas','Help and onboarding')+links(chip('First visit','help',{page:'onboarding'}),chip('Reader manual','help',{page:'manual'}),chip('Try a study','studies'),chip(locked?'Evidence inventory':'Download evidence','downloads'))+
+ `<label>Find a section<input type="search" id="manual-filter" autocomplete="off"></label><article id="manual" class="panel"></article>`+(locked?'':`<a download href="${page}.txt">Save plain text</a>`);
  return {html,bind(){
   const display=()=>{const q=norm($('#manual-filter').value);$('#manual').innerHTML=files[page].split(/\n\s*\n/).filter(t=>norm(t).includes(q)).map(t=>'<pre>'+e(t)+'</pre>').join('')||'No matching section.'};
   $('#manual-filter').oninput=display;display();
@@ -471,12 +499,12 @@ async function help(params){
 }
 function downloads(){
  const k=X.contract;
- return head('Screened evidence','Downloads','Keep these files local. Always use exact identities from the same run and build. Blank cells are unavailable.')+
- list(X.downloads.map(([file,title,desc,view])=>row(`<a download href="downloads/${file}">${e(title)}</a>`,e(file)+' · '+e(desc),chip('Explore',view))))+
+ return head('Screened evidence','Downloads',locked?'Files remain in the private source archive. Review the evidence here. No downloads are available.':'Keep these files local. Always use exact identities from the same run and build. Blank cells are unavailable.')+
+ list(X.downloads.map(([file,title,desc,view])=>row(locked?`<strong data-held-file="downloads/${file}">${e(title)}</strong>`:`<a download href="downloads/${file}">${e(title)}</a>`,e(file)+' · '+e(desc),chip('Explore',view))))+
  panel('Release provenance',facts([['Contract',e(k.version)],['Collection',plain(X.outcomes.collection)],['Interpretation',plain(X.outcomes.interpretation)],['Original website',plain(X.outcomes.website)],['Internal packaging','Sign-off unknown'],['Minimum cell size',num(k.threshold)],['Numeric band minimum',num(k.numeric_people)]])+
  text(e(k.scope))+text(e(k.interpretation))+note('Minimum thresholds alone cannot authorise release. Do not reconstruct hidden values.')+
  detail('Collection digests',small('Software · '+e(k.collection.software_sha256))+small('Configuration · '+e(k.collection.configuration_sha256))))+
- (P.dictionary?`<a href="${e(P.dictionary)}#data">Original evidence downloads</a>`:'');
+ (P.dictionary?`<a href="${e(P.dictionary)}#data">${locked?'Original evidence inventory':'Original evidence downloads'}</a>`:'');
 }
 const pages={find:search,sources,resources,source,field,time,checks,check,review,tests,test,reference,links:relationships,studies,help,downloads};
 const navMap={resources:'sources',source:'sources',check:'checks',test:'tests',reference:'tests',field:'find'};

@@ -100,6 +100,56 @@ class StandaloneTests(unittest.TestCase):
         manifest = package.verify_tree(inputs["output"],pin=pin)
         self.assertTrue(manifest["disclosure_hold"] and manifest["review_only"])
         self.assertIn("Private review only",(inputs["output"]/"explore.html").read_text(encoding="utf-8"))
+        self.assert_restricted(inputs["output"], manifest, "held")
+        with self.assertRaises(ValueError):
+            build.build(**{**inputs, "output": self.directory/"invalid"}, approved_decision_sha256="b"*64)
+        self.assertFalse((self.directory/"invalid").exists())
+
+    def assert_restricted(self, site, manifest, state):
+        self.assertNotEqual(state, "approved")
+        self.assertTrue(manifest["review_only"])
+        self.assertEqual(manifest["release_state"], state)
+        self.assertEqual(manifest["disclosure_hold"], state=="held")
+        catalog=json.loads((site/"catalogue.json").read_bytes())
+        self.assertEqual(catalog["decision"], manifest["decision"])
+        self.assertEqual(catalog["use"]["default_retrieval"], "abstain")
+        self.assertEqual(catalog["disclosure_hold"], manifest["disclosure_hold"])
+        script=(site/"reader-index.js").read_text(encoding="utf-8")
+        index=json.loads(script.removeprefix("window.evidenceIndex=").removesuffix(";\n"))
+        self.assertEqual(index["decision"], manifest["decision"])
+        self.assertEqual(len(index["downloads"]), 6)
+        self.assertFalse((site/"downloads").exists())
+        self.assertFalse((site/"manual.txt").exists())
+        self.assertFalse((site/"onboarding.txt").exists())
+        self.assertIn("Private review only",(site/"OPERATING.txt").read_text(encoding="utf-8"))
+
+    def test_explicit_review_context(self):
+        pin=build.build(**self.inputs, review_only=True)
+        self.assert_restricted(self.site,package.verify_tree(self.site,pin=pin),"review_only")
+
+    def test_stale_approval_does_not_authorise_output(self):
+        with self.assertRaises(ValueError):
+            build.build(**self.inputs,approved_decision_sha256="f"*64)
+        self.assertFalse(self.site.exists())
+
+    def test_approved_fictional_downloads(self):
+        cfg=self.settings()
+        with tempfile.TemporaryDirectory() as work:
+            data=build._read_inputs(self.inputs["archive"],self.inputs["input_sha256"],cfg,Path(work)/"input")
+            decision=build.release_decision(data,revision=cfg["profile"]["revision"],
+                        input_sha256=self.inputs["input_sha256"],profile_sha256=self.inputs["config_sha256"],
+                        approved=True,review_only=False,disclosure_hold=False)
+        pin=build.build(**self.inputs,approved_decision_sha256=decision["decision_sha256"])
+        manifest=package.verify_tree(self.site,pin=pin)
+        self.assertEqual(manifest["decision"],decision)
+        self.assertFalse(manifest["review_only"] or manifest["disclosure_hold"])
+        self.assertEqual(json.loads((self.site/"catalogue.json").read_bytes())["release_state"],"approved")
+        with ZipFile(self.inputs["archive"]) as z:
+            for name in build.MEMBERS:
+                self.assertEqual(z.read(name), (self.site / name).read_bytes())
+        self.assertTrue((self.site / "onboarding.txt").is_file())
+        self.assertTrue((self.site / "manual.txt").is_file())
+        self.assertNotIn("Private review only",(self.site/"explore.html").read_text(encoding="utf-8"))
 
     def test_command_build_and_verify(self):
         proc = subprocess.run(invoke(self.inputs), cwd=ROOT, capture_output=True, text=True, timeout=30)
@@ -118,7 +168,7 @@ class StandaloneTests(unittest.TestCase):
         self.assertEqual((self.site / "explore.css").read_bytes(),
                          (web / "base.css").read_bytes() + (web / "media.css").read_bytes())
         page = (self.site / "explore.html").read_text(encoding="utf-8")
-        self.assertEqual(page, build.DOCUMENT_HEAD + "<body>" +
+        self.assertEqual(page, build.DOCUMENT_HEAD + build.body_start(manifest["decision"]).decode() +
                          (web / "layout.html").read_text(encoding="utf-8") + "</body></html>\n")
         self.assertIn("connect-src 'none'", page)
         self.assertLess(page.index("Content-Security-Policy"), page.index("<script"))
@@ -128,13 +178,9 @@ class StandaloneTests(unittest.TestCase):
         for file in self.site.rglob("*"):
             if file.is_file():
                 self.assertNotIn(b"ARCHIVE_SCRIPT_CANARY", file.read_bytes())
-        with ZipFile(self.inputs["archive"]) as z:
-            for name in build.MEMBERS:
-                self.assertEqual(z.read(name), (self.site / name).read_bytes())
+        self.assert_restricted(self.site, manifest, "unresolved")
         self.assertIn("Sample", (self.site / "parts/terms-0.js").read_text(encoding="utf-8"))
         self.assertIn("Example design", (self.site / "parts/guides.js").read_text(encoding="utf-8"))
-        self.assertTrue((self.site / "onboarding.txt").is_file())
-        self.assertTrue((self.site / "manual.txt").is_file())
         self.assertEqual(build.build(**{**self.inputs, "output": self.directory / "another"}), pin)
         with self.assertRaises(ValueError):
             build.build(**self.inputs)
@@ -208,6 +254,11 @@ class StandaloneTests(unittest.TestCase):
                 dom = result.stdout.decode("utf-8")
                 self.assertIn('data-ready="' + expected + '"', dom)
                 self.assertNotIn("ARCHIVE_SCRIPT_CANARY", dom)
+                self.assertIn("Private review only", dom)
+                self.assertNotIn('id="copy"',dom)
+                self.assertNotIn('id="save"',dom)
+                self.assertNotIn('href="downloads/',dom)
+                self.assertNotIn("<a download",dom)
 
 
 if __name__ == "__main__":

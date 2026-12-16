@@ -12,7 +12,7 @@ from zipfile import ZipFile
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from screened import package
 from screened.project import project
-from screened.validate import SCHEMAS, validate
+from screened.validate import SCHEMAS, disclosure_review_required, validate
 
 
 IDENTITY = dict(run_id="illustration", build_id="fictional")
@@ -338,6 +338,138 @@ class ScreenedEvidenceTests(unittest.TestCase):
                         self.check()
                 else:
                     self.check()
+
+    def test_annual_spanning_people_in_larger_partitions(self):
+        # Every person has two records. Move one record per selected person
+        # to a different year. A membership is additional only in that year.
+        template = dict(self.rows["test-coverage"][0], metric="year")
+        for groups in range(3, 7):
+            cohorts = [12, 8] + [5] * (groups - 3) + [20 - 5 * (groups - 3)]
+            for spanning in (0, 1, 4, 5):
+                with self.subTest(groups=groups, spanning=spanning):
+                    self.rows["test-coverage"] = [
+                        dict(template, group_value=str(i + 2040),
+                             person_count=p + (spanning if i == 1 else 0),
+                             record_count=2*p + (-spanning if i == 0 else spanning if i == 1 else 0))
+                        for i, p in enumerate(cohorts)
+                    ]
+                    self.assertEqual(disclosure_review_required(self.check()), 0 < spanning < 5)
+
+    def test_annual_membership_excess_is_only_a_bound(self):
+        # The same totals can describe four people in three years, or
+        # eight people in two. The second interpretation is forced only
+        # if the owner has exactly two records for every person.
+        template = dict(self.rows["test-coverage"][0], metric="year")
+        self.rows["test-coverage"] = [
+            dict(template, group_value=str(2040+i), person_count=16, record_count=n)
+            for i, n in enumerate((26, 27, 27))
+        ]
+        self.rows["source-populations"][0]["repeated"] = 60
+        self.assertFalse(disclosure_review_required(self.check()))
+        self.rows["aggregate-products"][0]["repeated"] = 20
+        self.assertTrue(disclosure_review_required(self.check()))
+
+    def test_repeater_subset_in_its_own_source(self):
+        for repeat in (20, 40, 41, 44, 45):
+            with self.subTest(repeat=repeat):
+                self.rows["source-populations"][0]["repeated"] = repeat
+                if repeat < 40:
+                    with self.assertRaisesRegex(ValueError, "^Impossible source repeat support$"):
+                        self.check()
+                else:
+                    self.assertEqual(disclosure_review_required(self.check()), 40 < repeat < 45)
+        # An owner with more than two visits for some members cannot
+        # occur in a source where everyone visits exactly twice.
+        self.rows["source-populations"][0]["repeated"] = 80
+        self.rows["aggregate-products"][0].update(record_count=100, share_of_eligible="0.625")
+        self.rows["test-coverage"] = []
+        with self.assertRaisesRegex(ValueError, "^Impossible source repeat support$"):
+            self.check()
+
+    def test_nested_repeater_margins(self):
+        self.rows["test-coverage"] = []
+        self.rows["source-populations"][0]["repeated"] = 50
+        base = self.rows["aggregate-products"][:]
+        base[0].update(record_count=100, repeated=30, share_of_eligible="0.625")
+
+        def part(group, n, p, r):
+            return dict(base[0], group_value=group, record_count=n, person_count=p,
+                        repeated=r, share_of_eligible=str(n/160))
+
+        for outside in (0, 1, 4, 5):
+            left = (60-2*outside, 30-outside, 30-outside)
+            right = (40+2*outside, 20+outside, 10)
+            for syntax in (False, True):
+                with self.subTest(syntax=syntax, outside=outside):
+                    self.rows["aggregate-products"] = base + (
+                        [part("recorded", 100, 40, 30), part("numeric", *left),
+                         part("parsed", *left), part("invalid", *right)] if syntax else
+                        [part("recorded", *left), part("missing", *right)])
+                    self.assertEqual(disclosure_review_required(self.check()), 0 < outside < 5)
+
+    def test_complete_source_partition_overlap(self):
+        self.rows["source-populations"][0]["repeated"] = 60
+        self.rows["collection-outcomes"].append(dict(
+            self.rows["collection-outcomes"][0], id="calendar", module="annual", field="When",
+            review="timing_unconfirmed", unit_decision="not_applicable",
+            basis="descriptive_date_only", screen="screened"))
+        base = self.rows["aggregate-products"][:]
+        # Five extra memberships can belong to just three people here.
+        # Ten require at least five people in a three-group partition.
+        for extra, held in ((0, False), (1, True), (4, True), (5, True), (10, False)):
+            with self.subTest(extra=extra):
+                self.rows["aggregate-products"] = base + [
+                    dict(base[0], id="calendar", descriptor="all", group_value=str(2040+i),
+                         terminology="not_applicable", local_group="not_applicable",
+                         record_count=n, person_count=p, repeated=r, share_of_eligible=str(n/160))
+                    for i, (n, p, r) in enumerate(((40, 20, 20), (40, 20, 20),
+                                                   (80, 40+extra, 20+extra)))
+                ]
+                self.assertEqual(disclosure_review_required(self.check()), held)
+
+    def test_complete_syntax_partition_overlap(self):
+        self.rows["test-coverage"] = []
+        self.rows["source-populations"][0]["repeated"] = 50
+        base = self.rows["aggregate-products"][:]
+        base[0].update(record_count=100, repeated=30, share_of_eligible="0.625")
+        for extra, held in ((0, False), (1, True), (4, True), (5, True), (10, False)):
+            with self.subTest(extra=extra):
+                self.rows["aggregate-products"] = base + [dict(base[0], group_value="recorded")] + [
+                    dict(base[0], group_value=group, record_count=n, person_count=p,
+                         repeated=r, share_of_eligible=str(n/160))
+                    for group, n, p, r in (("numeric", 25, 10, 10), ("parsed", 25, 10, 10),
+                                           ("invalid", 25, 10, 10),
+                                           ("qualitative", 50, 20+extra, 10+extra))
+                ]
+                self.assertEqual(disclosure_review_required(self.check()), held)
+
+    def test_build_rejects_bad_support_and_holds_unsafe_packages(self):
+        from test_build import build, sample
+        for label in ("impossible", "margin", "annual"):
+            with self.subTest(case=label):
+                rows = _fixtures()
+                if label == "annual":
+                    rows["test-coverage"] = [
+                        dict(rows["test-coverage"][0], metric="year", group_value=str(2040+i),
+                             record_count=n, person_count=p)
+                        for i, (n, p) in enumerate(((23, 12), (21, 11), (36, 18)))
+                    ]
+                else:
+                    rows["source-populations"][0]["repeated"] = 20 if label == "impossible" else 41
+                cfg = sample(self.root/label, rows)
+                error = ("Impossible source repeat support" if label == "impossible" else
+                         "Disclosure review required before release")
+                with self.assertRaisesRegex(ValueError, "^" + error + "$"):
+                    build.build(**cfg)
+                self.assertFalse(cfg["output"].exists())
+                if label == "impossible":
+                    with self.assertRaisesRegex(ValueError, "^" + error + "$"):
+                        build.build(**cfg, review_only=True)
+                    self.assertFalse(cfg["output"].exists())
+                else:
+                    pin = build.build(**cfg, review_only=True)
+                    meta = package.verify_tree(cfg["output"], pin=pin)
+                    self.assertTrue(meta["review_only"] and meta["disclosure_hold"])
 
     def test_annual_feasibility_without_summing_distinct_people(self):
         template = dict(self.rows["test-coverage"][0], metric="year", record_count=40)

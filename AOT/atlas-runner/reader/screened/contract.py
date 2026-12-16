@@ -1,11 +1,18 @@
 """Typed references to one validated return. No queries, inferred joins or imputation.
 
 Use Lookup only with the unmodified output of validate() following manifest
-verification. References preserve exact CSV spelling, including leading zeroes.
+verification. Supply an independently trusted decision digest for ordinary
+retrieval. A digest read from the same untrusted file cannot grant approval.
+References preserve exact CSV spelling, including leading zeroes.
 An answer describes one cell at its published grain, never a pooled estimate.
 """
-from .package import require
-from .validate import SCHEMAS, _json
+from dataclasses import dataclass
+from hashlib import sha256
+import re
+from types import MappingProxyType
+
+from .package import encode, require
+from .validate import SCHEMAS, _json, disclosure_review_required
 
 
 # Physical row grain, authority of the row and scope of any quantitative evidence.
@@ -192,6 +199,9 @@ def _joins(keys):
 
 
 REASONS = {
+    "disclosure_hold": "The package is held. Refer it for independent disclosure review.",
+    "release_unresolved": "Verify the current decision against the exact return and reader before retrieval.",
+    "review_required": "Use a separately authorised private review context for this candidate.",
     "wrong_version": "Select the exact verified run and build.",
     "unsupported_use": "Use a single released metadata cell. Obtain separate review for any study use.",
     "no_binding": "Check the complete case-sensitive key, including every scope component.",
@@ -204,24 +214,102 @@ REASONS = {
 }
 
 
+def _digest(obj):
+    return sha256(encode(obj).encode("utf-8")).hexdigest()
+
+
+def _evidence_digest(t):
+    # Bind the actual validated rows as well as the two contracts and the
+    # input manifest. Hash each table separately to bound temporary memory.
+    return _digest({name: _digest(value) for name, value in t.items()})
+
+
+def _pin(value):
+    return type(value) is str and re.fullmatch(r"[a-f0-9]{64}", value) is not None
+
+
+def release_decision(t, *, revision, input_sha256, profile_sha256,
+                     review_only, disclosure_hold, approved=False):
+    """Bind the caller's verified decision to a single candidate.
+
+    The digest detects drift. Authorisation must come from the trusted
+    caller after independent review, never from a self-declared archive.
+    Automatic screening can require a hold, never grant permission.
+    """
+    require(all(type(v) is bool for v in (review_only, disclosure_hold, approved)),
+            "Invalid release flags")
+    require(type(revision) is str and revision.strip() and _pin(input_sha256) and _pin(profile_sha256),
+            "Invalid decision provenance")
+    held = disclosure_hold or disclosure_review_required(t)
+    require(not (approved and (review_only or held)), "Approval conflicts with review restrictions")
+    state = "held" if held else "review_only" if review_only else "approved" if approved else "unresolved"
+    manifest = t["public-manifest"]
+    record = dict(version=1, run=manifest["run_id"], build=manifest["build_id"], revision=revision,
+                  input_sha256=input_sha256, profile_sha256=profile_sha256, evidence_sha256=_evidence_digest(t),
+                  disclosure_hold=held, review_only=state != "approved", state=state)
+    return dict(record, decision_sha256=_digest(record))
+
+
+@dataclass(frozen=True)
+class ReviewContext:
+    """Explicit local review intent, supplied only after external authorisation."""
+
+    decision_sha256: str
+    purpose: str
+
+    def __post_init__(self):
+        require(_pin(self.decision_sha256) and type(self.purpose) is str
+                and self.purpose in ("verification", "disclosure_review", "clinical_review"),
+                "A current private review decision and purpose are required")
+
+    @classmethod
+    def for_private_review(cls, decision, *, purpose):
+        require(type(decision) is dict and decision.get("state") in ("held", "review_only")
+                and decision.get("review_only") is True and "decision_sha256" in decision,
+                "A current private review decision is required")
+        return cls(decision["decision_sha256"], purpose)
+
+
+def _checked_decision(t, decision, expected_pin):
+    """Never echo untrusted or stale decision fields into responses."""
+    if type(decision) is dict and (
+            (expected_pin is None and decision.get("state") != "approved") or
+            (_pin(expected_pin) and decision.get("decision_sha256") == expected_pin)):
+        try:
+            expected = release_decision(
+                t, revision=decision["revision"], input_sha256=decision["input_sha256"],
+                profile_sha256=decision["profile_sha256"], review_only=decision["state"] == "review_only",
+                disclosure_hold=decision["disclosure_hold"], approved=decision["state"] == "approved")
+            # Compare JSON types strictly. Python alone equates 1 with True.
+            if expected.keys() == decision.keys() and all(
+                    type(decision[k]) is type(v) and decision[k] == v for k, v in expected.items()):
+                return expected
+        except (ValueError, KeyError):
+            pass
+    manifest = t["public-manifest"]
+    held = disclosure_review_required(t) or (type(decision) is dict and decision.get("disclosure_hold") is True)
+    return dict(version=1, run=manifest["run_id"], build=manifest["build_id"],
+                state="held" if held else "unresolved", review_only=True, disclosure_hold=held)
+
+
 class Lookup:
     """Bind exact CSV keys once. A successful resolution returns one cell, never a row set."""
 
-    def __init__(self, t):
+    def __init__(self, t, *, decision=None, review_context=None, expected_decision_sha256=None):
         from .project import KEYS
         self.keys = {name: key.split() for name, key in KEYS.items()}
         require(self.keys.keys() == SCHEMAS.keys() == GRAINS.keys(), "Inconsistent contract coverage")
         manifest = t["public-manifest"]
         self.run, self.build = manifest["run_id"], manifest["build_id"]
         files = {f["path"]: f["sha256"] for f in manifest["files"]}
-        self.tables, self.rows = {}, {}
+        self.tables, self._rows = {}, {}
         for name, keys in self.keys.items():
             filename = "downloads/" + name + ".csv"
             rows = t[name]
             columns = list(rows[0]) if rows else SCHEMAS[name].split()
             require(set(columns) == set(SCHEMAS[name].split()), "Contract column mismatch")
             fields = {c: _field(name, c, keys) for c in columns}
-            index = self.rows[name] = {}
+            index = self._rows[name] = {}
             closed = {c: info["allowed"] for c, info in fields.items() if "allowed" in info}
             mandatory = [c for c in columns if not fields[c]["nullable"]]
             for row in rows:
@@ -233,7 +321,9 @@ class Lookup:
                 if keys:
                     key = tuple(row[c] for c in keys)
                     require(key not in index, "Duplicate catalogue key")
-                    index[key] = row
+                    # Preserve the snapshot bound to the decision even if
+                    # an input dictionary is later reused by another caller.
+                    index[key] = MappingProxyType(row.copy())
             grain, role, denominator = GRAINS[name]
             self.tables[name] = dict(file=filename, sha256=files[filename], rows=len(rows), identity=keys,
                 grain=grain, owner_role=role, denominator=denominator, lookup=bool(keys),
@@ -244,10 +334,40 @@ class Lookup:
                 allowed_states=closed)
         self.joins = _joins(self.keys)
         self._bind()
+        self._rows = MappingProxyType({name: MappingProxyType(rows) for name, rows in self._rows.items()})
+        record = _checked_decision(t, decision, expected_decision_sha256)
+        self._release = MappingProxyType(record)
+        self._review = None
+        if type(review_context) is ReviewContext:
+            try:
+                context = ReviewContext.for_private_review(record, purpose=review_context.purpose)
+                if context == review_context:
+                    self._review = context
+            except ValueError:
+                pass
+        self._blocked = None
+        if review_context is not None and self._review is None:
+            self._blocked = "review_required"
+        elif record["review_only"] and not self._review:
+            self._blocked = {"held": "disclosure_hold", "review_only": "review_required"}.get(
+                record["state"], "release_unresolved")
+        if self._blocked:
+            self._rows = MappingProxyType({})
+
+    @property
+    def rows(self):
+        """Read-only verified rows for authorised reconciliation only."""
+        require(not self._blocked, "No current access decision for this package")
+        return self._rows
+
+    def _restriction(self):
+        return dict(release_decision=dict(self._release), release_state=self._release["state"],
+                    review_only=self._release["review_only"], disclosure_hold=self._release["disclosure_hold"],
+                    review_purpose=self._review.purpose if self._review else None)
 
     def _bind(self):
         for join in self.joins:
-            source, target = self.rows[join["source"]], self.rows[join["target"]]
+            source, target = self._rows[join["source"]], self._rows[join["target"]]
             if join["name"] == "test_owner":
                 continue
             resolved = [tuple(row[c] for c in join["source_columns"]) for row in source.values()]
@@ -255,16 +375,16 @@ class Lookup:
             if join["cardinality"] == "one_to_one":
                 require(len(set(resolved)) == len(resolved), "Ambiguous catalogue relationship")
         self.channels = {}
-        for (job_id,), job in self.rows["collection-outcomes"].items():
+        for (job_id,), job in self._rows["collection-outcomes"].items():
             if job["module"] == "availability" and job["state"] == "complete" and job["screen"] in {"screened", "partial"}:
                 key = (job["source"], job["field"])
                 require(key not in self.channels, "Ambiguous result channel")
                 self.channels[key] = job_id
         seen = set()
-        for job_id, code, group in self.rows["aggregate-products"]:
-            job = self.rows["collection-outcomes"][job_id,]
+        for job_id, code, group in self._rows["aggregate-products"]:
+            job = self._rows["collection-outcomes"][job_id,]
             require(job["state"] == "complete" and job["screen"] in {"screened", "partial"}
-                    and (job["source"],) in self.rows["source-populations"],
+                    and (job["source"],) in self._rows["source-populations"],
                     "Unreleased assessment cannot supply a product")
             if group != "availability":
                 continue
@@ -272,10 +392,10 @@ class Lookup:
             require(self.channels.get((source, field)) == job_id and (source, code) not in seen,
                     "Ambiguous or unreleased descriptor owner")
             seen.add((source, code))
-        for key in self.rows["test-coverage"]:
+        for key in self._rows["test-coverage"]:
             owner = self._owner(key)
-            require(owner in self.rows["aggregate-products"]
-                    and self.rows["aggregate-products"][owner]["scope"] == "whole_source",
+            require(owner in self._rows["aggregate-products"]
+                    and self._rows["aggregate-products"][owner]["scope"] == "whole_source",
                     "Missing exact test owner")
 
     def _owner(self, key):
@@ -289,8 +409,11 @@ class Lookup:
     def resolve(self, table, key, column, *, run, build, purpose="metadata"):
         """Request one exact cell, e.g. key={"source_name": "Example"}. Never execute returned text."""
         def stop(reason, reference=None):
-            return dict(decision="abstain", reason=reason, next_step=REASONS[reason], reference=reference)
+            return dict(decision="abstain", reason=reason, next_step=REASONS[reason], reference=reference,
+                        **self._restriction())
 
+        if self._blocked:
+            return stop(self._blocked)
         if (run, build) != (self.run, self.build):
             return stop("wrong_version")
         if not isinstance(purpose, str):
@@ -325,7 +448,7 @@ class Lookup:
             ):
                 return stop("not_released", ref)
             return stop("no_value", ref)
-        result = dict(decision="resolved", reference=ref, value=row[column], field=field,
+        result = dict(decision="resolved", reference=ref, value=row[column], field=field, **self._restriction(),
                       grain=info["grain"], denominator=field.get("denominator", info["denominator"]),
                       study_join_authorised=False, sum_people=False,
                       unit_authority="none_for_stored_values", date_authority="descriptive_only",
@@ -346,11 +469,16 @@ class Lookup:
         return result
 
 
-def describe(t):
-    lookup = Lookup(t)
+def describe(t, *, decision=None, expected_decision_sha256=None):
+    lookup = Lookup(t, decision=decision, expected_decision_sha256=expected_decision_sha256)
+    record = dict(lookup._release)
     return dict(version=2, run=lookup.run, build=lookup.build, tables=lookup.tables,
+                decision=record, review_only=record["review_only"], disclosure_hold=record["disclosure_hold"],
+                release_state=record["state"],
                 contract=t["rebuild-contract"], joins=lookup.joins,
                 use=dict(purposes=["metadata"], study_join_authorised=False, sum_people=False,
+                         default_retrieval="abstain" if record["review_only"] else "metadata",
+                         review_context="separate_authorisation_bound_to_decision_and_purpose",
                          unit_authority="none_for_stored_values", date_authority="descriptive_only",
                          join_policy="listed_exact_metadata_relations_only",
                          provenance=["run", "build", "file", "sha256", "key", "column"],

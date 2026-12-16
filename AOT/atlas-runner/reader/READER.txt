@@ -66,9 +66,9 @@ layout fragment. It bundles the base and media styles, an index check
 and the reader module. Each input component has its own digest. The web/
 directory contains no built reader, index, downloads or configuration.
 
-The output includes explore.html, local scripts and styles, validated
-downloads, version-bound data parts, a catalogue, help files, and a new
-reader-manifest.json. The original manifest is never rewritten. The printed
+The output includes explore.html, local scripts and styles, version-bound
+parts, a catalogue, integrated help and a new reader-manifest.json.
+The original manifest stays unchanged. The printed
 reader manifest digest belongs in the private review record. Check the
 complete output after moving it, replacing READER_SHA256 with that digest.
 
@@ -78,6 +78,22 @@ To compare file identities across two intact outputs without differencing
 cell values, use
 
     python -B -m screened.package new-reader --against prior-reader
+
+The command produces a restricted candidate. It rejects a package with
+an automatic hold. Without a verified decision, status stays unresolved.
+No original downloads, note export or separate help files are provided in
+a restricted reader. Copy and print controls reduce accidental disclosure.
+Access controls on the local files remain essential.
+
+For independent local review only, a trusted caller may construct a
+review context bound to the exact decision and purpose. Ordinary retrieval
+abstains for held, missing, unresolved or stale decisions. The manifest,
+catalogue and index all carry the decision and the same provenance.
+Only a separately approved release decision for the exact archive,
+profile, revision and evidence may enable downloads. The Python builder
+checks approved_decision_sha256 against that independently supplied
+decision. A checksum alone cannot confer approval. No approval option is
+exposed by the command. No held package can be approved in this way.
 
 A successful build is a candidate for clinical and disclosure review.
 Reproduce it twice from unchanged inputs, compare the manifest digests, and
@@ -155,7 +171,7 @@ next step. A resolved cell includes a versioned citation. This interface
 provides no authority to join people, assign clinical timing, or infer
 units or unreleased cells.
 
-A potential small overlap in complete nested partitions puts the entire
+A potential small overlap in a complete partition puts the entire
 package on disclosure hold. The command rejects the release. A separate
 authorised local review process may call the Python builder with
 review_only=True to produce an explicitly flagged private review copy.
@@ -171,6 +187,15 @@ uses only one return and cannot assess cross-release risks on its own.
 
 Optional top-level properties
 
+  discovery       Optional version 1 object with a rules array of approved
+                  local search guidance. Each rule has queries, terms,
+                  title, body and links. Normalised whole queries select
+                  the rule. Terms expand lexical search only. Empty terms
+                  provide guidance without substituting a result. Links
+                  contain a label, a route and target. Use studies with
+                  a bound study, tests or reference with a search term,
+                  or vitals with an empty target and verified inventory.
+                  Rules cannot add observations, codes or clinical mappings.
   synonyms        Array of objects containing source, field and terms.
                   Use one array of approved search terms per exact identity.
   help            Object with manual and onboarding plain-text strings.

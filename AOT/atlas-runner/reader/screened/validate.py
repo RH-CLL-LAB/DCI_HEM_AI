@@ -504,18 +504,34 @@ def _checks(data, sources, fields, operations, populations, registry):
     return checks
 
 
-def _two_group_hold(owner, parts, k):
-    """Conservative disclosure flag for a complete two-way record partition only.
+def _partition_hold(owner, parts, k):
+    """Conservative review for disjoint record groups covering one exact owner.
 
-    Check inequalities without returning any intersection, identifier or margin.
-    Three or more groups do not have the same distinct-person interpretation.
+    A person in several groups contributes between one and G-1 additional
+    memberships. Each membership beyond the second also requires a record
+    beyond that person's second record. Only repeaters can span groups.
+    Never report bounds, identify members, or treat an excess as a count
+    of distinct people. An unresolved small group warrants review.
     """
-    if len(parts) != 2:
+    if len(parts) < 2:
         return False
-    people, repeat = int(owner["person_count"]), int(owner["repeated"])
-    memberships = sum(int(row["person_count"]) for row in parts)
-    return (people < memberships < people + k or
-            people + repeat - k < memberships < people + repeat)
+    people, repeated = int(owner["person_count"]), int(owner["repeated"])
+    memberships = sum(int(r["person_count"]) for r in parts)
+    # Test whether the bounds can include 1..k-1 spanning people or
+    # 1..k-1 repeaters confined to a single group. Two groups, or a
+    # maximum of two records per person, make the bounds coincide.
+    excess = memberships - people
+    extra_records = int(owner["record_count"]) - people - repeated
+    width = len(parts) - 1
+    lower = max((excess + width - 1) // width, excess - extra_records)
+    upper = min(excess, repeated)
+    return (upper > 0 and lower < k) or (lower < repeated and upper > repeated - k)
+
+
+def _repeater_hold(owner, rows, k):
+    """Only for proven subsets with identical eligibility and person keys."""
+    repeated = int(owner["repeated"])
+    return any(repeated - k < int(row["repeated"]) < repeated for row in rows)
 
 
 def disclosure_review_required(data):
@@ -530,22 +546,34 @@ def disclosure_review_required(data):
     products = defaultdict(dict)
     for row in data["aggregate-products"]:
         products[row["id"], row["descriptor"]][row["group_value"]] = row
+    # _facets has established a single scope and complete record partition
+    # for each annual breakdown. Never pool descriptors, channels or years
+    # from different assessments, nor treat reference labels as groups.
+    annual = defaultdict(list)
+    for row in data["test-coverage"]:
+        if row["metric"] == "year":
+            annual[row["table_name"], row["value_column"], row["descriptor"]].append(row)
     held = False
-    for (job_id, _), groups in products.items():
+    for (job_id, descriptor), groups in products.items():
         job = jobs[job_id]
         if job["module"] == "encoding":
             continue
+        pop = populations[job["source"]]
+        held |= _repeater_hold(pop, groups.values(), k)
         if job["module"] != "availability":
-            pop = populations[job["source"]]
-            owner = {"person_count": pop["people"], "repeated": pop["repeated"]}
-            held |= _two_group_hold(owner, list(groups.values()), k)
+            owner = {"person_count": pop["people"], "repeated": pop["repeated"], "record_count": pop["eligible"]}
+            held |= _partition_hold(owner, groups.values(), k)
             continue
         owner = groups["availability"]
-        held |= _two_group_hold(owner, [groups[g] for g in ("recorded","missing") if g in groups], k)
+        held |= _partition_hold(owner, annual.get((job["source"], job["field"], descriptor), ()), k)
+        held |= _repeater_hold(owner, groups.values(), k)
+        held |= _partition_hold(owner, [groups[g] for g in ("recorded", "missing") if g in groups], k)
         if "parsed" in groups:
-            held |= _two_group_hold(owner, [row for g,row in groups.items() if g in _RESULT], k)
-            held |= _two_group_hold(groups["recorded"],
-                                    [row for g,row in groups.items() if g in _RESULT and g != "missing"], k)
+            syntax = [row for g, row in groups.items() if g in _RESULT]
+            recorded = [row for row in syntax if row["group_value"] != "missing"]
+            held |= _partition_hold(owner, syntax, k)
+            held |= _partition_hold(groups["recorded"], recorded, k)
+            held |= _repeater_hold(groups["recorded"], recorded, k)
     return held
 
 
@@ -567,6 +595,10 @@ def _partition_support(owner, parts, reason):
 def _nested_support(owner, rows):
     parts = [(int(r["person_count"]), int(r["repeated"]), int(r["repeated"])) for r in rows]
     _partition_support(owner, parts, "Impossible nested person or repeat support")
+    # A repeater present in several parts may contribute to several
+    # within-part counts. Each duplication consumes another membership.
+    require(sum(p - r for p, r, _ in parts) >= int(owner["person_count"]) - int(owner["repeated"]),
+            "Impossible nested person or repeat support")
 
 
 def _nested(rows, k):
@@ -636,6 +668,13 @@ def _products(data, k, checks, populations, registry, operations, vocabulary):
         require(row["basis"] == basis, "Invalid product basis")
         n, eligible = _count(row["record_count"]), int(pop["eligible"])
         _support(n, people, _count(row["repeated"]), k)
+        if module == "availability" and value == "availability":
+            # _checks has bound this result channel to the exact source
+            # denominator. Adding records cannot lose existing repeaters,
+            # and each new person or newly repeating person costs a record.
+            require(int(row["repeated"]) <= int(pop["repeated"]) and
+                    n + int(pop["people"]) + int(pop["repeated"]) <=
+                    eligible + people + int(row["repeated"]), "Impossible source repeat support")
         _safe(k, eligible - n, int(pop["people"]) - people)
         _ratio(row["share_of_eligible"], n, eligible, tolerance="0.0000005")
 
@@ -722,8 +761,10 @@ def _facets(data, k, owners, vocabulary):
             bounds = [(p, int(n > p), min(p, n - p)) for *_, n, p in items]
             _partition_support(owner, bounds, "Impossible annual person coverage" if metric == "year"
                                else "Impossible scope repeat support")
-            if metric == "year":
-                require(not _two_group_hold(owner, [{"person_count": p} for *_, p in items], k),
+            if metric == "year" and len(items) == 2:
+                # Preserve the original two-group rejection. Wider cases
+                # are covered by disclosure_review_required after validation.
+                require(not _partition_hold(owner, [{"person_count": p} for *_, p in items], k),
                         "Unsafe two-group support")
         if metric != "scope" or len(scopes) > 1:
             require(all(r["record_count"] == owner["record_count"] for r in rows.values()),

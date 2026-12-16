@@ -34,9 +34,9 @@ DOWNLOADS = [
 ]
 
 
-def catalogue(t):
+def catalogue(t, *, decision=None, expected_decision_sha256=None):
     from .contract import describe
-    return describe(t)
+    return describe(t, decision=decision, expected_decision_sha256=expected_decision_sha256)
 
 
 def select(row, names):
@@ -92,9 +92,12 @@ def review_rows(t, threshold):
     return sorted(result, key=lambda x:(x["queue"], -int(x["unrecognised"] or 0), x["source"], x["field"]))
 
 
-def project(t, site, profile, guides, help_text, synonyms):
+def project(t, site, profile, guides, help_text, synonyms, *, decision=None, expected_decision_sha256=None):
     """Inputs must have passed the archive, identity and disclosure checks."""
     m = t["public-manifest"]
+    catalog = catalogue(t, decision=decision, expected_decision_sha256=expected_decision_sha256)
+    require(decision is None or catalog["decision"] == decision, "Stale or unconfirmed decision")
+    require(decision is None or decision.get("revision") == profile["revision"], "Wrong release revision")
     build = [m["run_id"], m["build_id"], profile["revision"]]
     sizes = {}
 
@@ -230,10 +233,10 @@ def project(t, site, profile, guides, help_text, synonyms):
                   overlap=sum(s == lab_sources for s in by_code),
                   localCodes=sum(TEST_CLASSES.index("matched") in x[4] for x in labs),
                   dictionarySize=next(x["value"] for x in t["npu_dictionary_summary"] if x["metric"]=="dictionary_codes"))
-    meta = dict(identity=build, totals=totals, sources=names, downloads=DOWNLOADS,
+    meta = dict(decision=catalog["decision"], identity=build, totals=totals, sources=names, downloads=DOWNLOADS,
                 testClasses=TEST_CLASSES, testMetrics=TEST_METRICS,
                 fieldStep=field_step, fields=field_parts, tests=test_parts, references=reference_parts,
                 contract=t["rebuild-contract"], profile=profile, outcomes=m["outcomes"])
     write(site/"reader-index.js","window.evidenceIndex="+encode(meta)+";\n")
-    write(site/"catalogue.json",encode(catalogue(t))+"\n")
+    write(site/"catalogue.json",encode(catalog)+"\n")
     return sizes, states, totals

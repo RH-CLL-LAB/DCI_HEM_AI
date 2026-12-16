@@ -2,17 +2,20 @@
 from __future__ import annotations
 
 import argparse
+import html
 from hashlib import sha256
 import json
 from pathlib import Path
 import re
 import stat
 import tempfile
+import unicodedata
 import zipfile
 
 from . import package
 from .package import require, write
 from .project import project
+from .contract import release_decision
 from .validate import SCHEMAS, _json, validate, disclosure_review_required
 
 
@@ -121,6 +124,52 @@ def _read_inputs(archive, expected, config, stage):
     return tables
 
 
+def _search_key(value):
+    clean = unicodedata.normalize("NFD", _text(value).lower()).replace("ø", "o").replace("æ", "ae")
+    clean = "".join(c for c in clean if not unicodedata.category(c).startswith("M"))
+    return re.sub("[^a-z0-9]+", " ", clean).strip()
+
+
+def _discovery(settings, studies, vital):
+    """External editorial search hints. They can never create a field or product."""
+    _record(settings, {"version", "rules"})
+    require(type(settings["version"]) is int and settings["version"] == 1, "Unsupported search policy")
+    seen = set()
+    rules = _list(settings["rules"])
+    require(len(rules) <= 64, "Too many search hints")
+    for rule in rules:
+        _record(rule, {"queries", "terms", "title", "body", "links"})
+        _text(rule["title"])
+        _text(rule["body"])
+        words = _strings(rule["queries"])
+        require(words and len(words)<=30, "Missing or excessive aliases")
+        for raw in words:
+            word = _search_key(raw)
+            require(word and len(raw)<=160 and word not in seen, "Ambiguous search hint")
+            seen.add(word)
+        terms = _strings(rule["terms"])
+        require(len(terms)<=12 and all(_search_key(t) and len(t)<=160 for t in terms),
+                "Missing or excessive search terms")
+        links = _list(rule["links"])
+        require(len(links)<=6 and (links or terms), "Empty search hint")
+        for link in links:
+            require(len(_list(link))==3, "Malformed search link")
+            label, route, target = link
+            _text(label)
+            if route == "vitals":
+                require(vital and target == "", "Unbound inventory")
+            elif route == "studies":
+                require(_text(target) in studies, "Unbound study")
+            else:
+                require(route in {"tests","reference"} and _search_key(target) and len(target)<=160,
+                        "Unsupported search destination")
+    for rule in rules:
+        for _, route, target in rule["links"]:
+            if route in {"tests","reference"}:
+                require(_search_key(target) not in seen, "Recursive search link")
+    return rules
+
+
 def _editorial(tables, config):
     """Check all display names, links and references against the approved return."""
     sources = {r["source_name"] for r in tables["source-evidence"]}
@@ -188,6 +237,7 @@ def _editorial(tables, config):
             or (route == "studies" and args.keys() == {"study"} and args["study"] in studies)
         ), "Unbound featured route")
 
+    profile["discovery"] = _discovery(config.get("discovery",{"version":1,"rules":[]}), studies, profile["vitalSource"])
     synonyms = {}
     for entry in _list(config.get("synonyms", [])):
         _record(entry, {"source", "field", "terms"})
@@ -201,7 +251,18 @@ def _editorial(tables, config):
     return profile, guides, help_text, synonyms
 
 
-def build(archive, settings, output, *, input_sha256, config_sha256, review_only=False):
+def body_start(decision):
+    state = decision["state"]
+    encoded = html.escape(package.encode(decision), quote=True)
+    marker = f'<body data-state="{state}" data-decision="{encoded}">'
+    if state != "approved":
+        reason = "Disclosure hold" if state == "held" else "Release unconfirmed"
+        marker += ('<aside id="review-hold" role="note">Private review only · ' + reason +
+                   ' · Do not distribute or use for clinical decisions.</aside>')
+    return marker.encode("utf-8")
+
+
+def build(archive, settings, output, *, input_sha256, config_sha256, review_only=False, approved_decision_sha256=None):
     """Validate two external pins, build in isolation and promote to a fresh directory."""
     archive, settings, output = map(_local, (archive, settings, output))
     require(output.parent.is_dir() and not output.exists(), "Use a new directory under an existing local folder")
@@ -209,7 +270,7 @@ def build(archive, settings, output, *, input_sha256, config_sha256, review_only
     raw = settings.read_bytes()
     require(sha256(raw).hexdigest() == config_sha256, "Input differs from approved configuration")
     config = _json(raw.decode("utf-8-sig"))
-    _record(config, {"version", "run_id", "build_id", "profile", "vocabulary"}, {"guides", "synonyms", "help"})
+    _record(config, {"version", "run_id", "build_id", "profile", "vocabulary"}, {"guides", "synonyms", "help", "discovery"})
     require(type(config["version"]) is int and config["version"] == 1, "Unsupported config version")
     with tempfile.TemporaryDirectory(dir=output.parent, prefix=".reader-") as work:
         source, site = Path(work) / "screened", Path(work) / "site"
@@ -218,8 +279,16 @@ def build(archive, settings, output, *, input_sha256, config_sha256, review_only
         require(not held or review_only is True, "Disclosure review required before release")
         require(type(review_only) is bool, "Invalid review mode")
         profile, guides, help_text, synonyms = _editorial(tables, config)
-        for name in sorted(MEMBERS):
-            write(site / name, (source / name).read_bytes())
+        decision = release_decision(tables, revision=profile["revision"], input_sha256=input_sha256,
+                                    profile_sha256=config_sha256, review_only=review_only,
+                                    disclosure_hold=held, approved=approved_decision_sha256 is not None)
+        if approved_decision_sha256 is not None:
+            require(decision["state"] == "approved" and decision["decision_sha256"] == approved_decision_sha256,
+                    "Unverified release decision")
+        restricted = decision["state"] != "approved"
+        if not restricted:
+            for name in sorted(MEMBERS):
+                write(site / name, (source / name).read_bytes())
         component_hashes = {}
         for name, parts in WEB.items():
             chunks = []
@@ -229,13 +298,17 @@ def build(archive, settings, output, *, input_sha256, config_sha256, review_only
                 chunks.append(raw)
             asset = b"".join(chunks)
             if name == "explore.html":
-                notice = (b'<aside role="note">Private review only. Disclosure review pending. '
-                          b'Do not distribute or use for clinical decisions.</aside>') if review_only else b""
-                asset = DOCUMENT_HEAD.encode("utf-8") + b"<body>" + notice + asset + b"</body></html>\n"
+                asset = DOCUMENT_HEAD.encode("utf-8") + body_start(decision) + asset + b"</body></html>\n"
             write(site / name, asset)
-        for name, value in help_text.items():
-            write(site / (name + ".txt"), value + "\n")
-        sizes, _, _ = project(tables, site, profile, guides, help_text, synonyms)
+        if not restricted:
+            for name, value in help_text.items():
+                write(site / (name + ".txt"), value + "\n")
+        else:
+            write(site / "OPERATING.txt", "Private review only. Do not copy, print, host or distribute.\n"
+                  "The original files stay under separate review. Check reader-manifest.json before use.\n"
+                  "Decision " + decision["state"] + "  " + decision["decision_sha256"] + "\n")
+        sizes, _, _ = project(tables, site, profile, guides, help_text, synonyms, decision=decision,
+                              expected_decision_sha256=approved_decision_sha256)
         index = json.loads((site / "reader-index.js").read_text(
             encoding="utf-8").removeprefix("window.evidenceIndex=").removesuffix(";\n"))
         # File-mode search loads the source and job lists, field terms and test indexes.
@@ -246,7 +319,8 @@ def build(archive, settings, output, *, input_sha256, config_sha256, review_only
                 for name in ("build.py", "validate.py", "package.py", "project.py", "contract.py", "__init__.py")}
         code.update(component_hashes)
         pin = package.seal(site, dict(schema_version=1, revision=profile["revision"], run_id=config["run_id"],
-                           review_only=review_only, disclosure_hold=held,
+                           review_only=restricted, disclosure_hold=held, release_state=decision["state"],
+                           decision=decision,
                            build_id=config["build_id"], source_sha256=code, opening_bytes=opening,
                            input_sha256=input_sha256, profile_sha256=config_sha256,
                            original_manifest_sha256=package.digest(source / "public-manifest.json")))
@@ -268,7 +342,7 @@ def main():
         pin = build(**vars(args))
     except (ValueError, KeyError, TypeError, OSError, zipfile.BadZipFile, RecursionError, RuntimeError):
         parser.exit(1, "Build rejected. Check pins, identities, file contracts, profile and destination.\n")
-    print("Verified offline reader. Open explore.html in the new directory.")
+    print("Verified local review reader. No release authority. Open explore.html in the new directory.")
     print("Reader manifest SHA-256", pin)
 
 
