@@ -13,7 +13,15 @@ from types import MappingProxyType
 
 from .package import encode, require
 from .validate import (SCHEMAS, PAIR_MATCHED, PAIR_UNASSESSED, PAIR_USE, _json,
-                       _pair_permissions, _pairs, disclosure_review_required)
+                       _pair_permissions, _pairs, _coverage, coverage_availability, coverage_receipts,
+                       disclosure_review_required)
+
+
+COVERAGE_TABLES = {
+    "atlas_temporal_coverage_years": ("date_column", "year"),
+    "atlas_date_quality_counts": ("date_column", "date_quality"),
+    "atlas_spatial_region_counts": ("region_column", "region"),
+}
 
 
 # Physical row grain, authority of the row and scope of any quantitative evidence.
@@ -92,7 +100,7 @@ REQUIRED = {
     "atlas_date_quality_counts": "n_rows support_k partition_complete",
     "atlas_temporal_coverage_years": "support_k partition_complete count_privacy_status",
     "atlas_spatial_region_counts": "support_k partition_complete count_privacy_status",
-    "atlas_coverage_status": "release_status",
+    "atlas_coverage_status": "collection_status release_status",
 }
 OPTIONAL_KEYS = {("measurement-operations", "value_column"), ("atlas_coverage_status", "column_name")}
 
@@ -139,7 +147,10 @@ STATES = {
         data_status="usable_values unknown all_missing all_unrecognised no_usable_values",
         summary_status="published withheld_privacy needs_unit_evidence field_absent all_missing all_unrecognised no_usable_values"),
     "atlas_coverage_status": dict(dimension="date_quality date_format year region",
+        collection_status="complete no_approved_key absent needs_semantics inapplicable reference_records "
+                          "query_failed budget_skipped",
         release_status="published no_approved_key absent missing_person_key partial_labels_counts_withheld "
+                       "query_failed budget_skipped "
                        "withheld_privacy needs_semantics inapplicable reference_records"),
 }
 for _name in ("atlas_temporal_coverage_years", "atlas_spatial_region_counts"):
@@ -344,10 +355,19 @@ class Lookup:
                         {"state", "screen", "summary_status", "route", "status", "denominator",
                          "unit_status", "scope", "metric", "release_status", "definition_status"}},
                 allowed_states=closed)
+        record = _checked_decision(t, decision, expected_decision_sha256)
+        self._coverage_links, self._available = {}, {}
+        # A stale decision can only abstain. Never derive new coverage
+        # context from rows that no longer belong to that decision.
+        if "decision_sha256" in record:
+            _coverage(t, t["rebuild-contract"]["threshold"],
+                      {src: row for (src,), row in self._rows["source-evidence"].items()},
+                      self._rows["field-evidence"])
+            self._coverage_links = coverage_receipts(t)
+            self._available = coverage_availability(t)
         self.joins = _joins(self.keys)
         self._bind()
         self._rows = MappingProxyType({name: MappingProxyType(rows) for name, rows in self._rows.items()})
-        record = _checked_decision(t, decision, expected_decision_sha256)
         self._release = MappingProxyType(record)
         self._review = None
         if type(review_context) is ReviewContext:
@@ -477,6 +497,22 @@ class Lookup:
                       study_join_authorised=False, sum_people=False,
                       unit_authority="none_for_stored_values", date_authority="descriptive_only",
                       states={c: row[c] for c in info["allowed_states"]})
+        if table in COVERAGE_TABLES or table == "atlas_coverage_status":
+            if table == "atlas_coverage_status":
+                binding = identity
+            else:
+                col, dimension = COVERAGE_TABLES[table]
+                binding = row["table_name"], row[col], dimension
+            status = self.rows["atlas_coverage_status"][binding]
+            result["context"] = dict(collection_status=status["collection_status"],
+                                     release_status=status["release_status"],
+                                     availability_comparison=self._available.get(binding, "not_compared"),
+                                     operation_status="not_bound")
+            result["assessment"] = self._reference("atlas_coverage_status", binding)
+            operation = self._coverage_links.get(binding)
+            if operation is not None:
+                result["operation"] = self._reference("measurement-operations", operation)
+                result["context"]["operation_status"] = self.rows["measurement-operations"][operation]["status"]
         if table in {"relationship-evidence", "resource-pairs"}:
             outcome = self.rows["relationship-coverage"][identity]
             result["outcome"] = self._reference("relationship-coverage", identity)
@@ -515,6 +551,8 @@ def describe(t, *, decision=None, expected_decision_sha256=None):
                 rules={"namespace": "One verified return. Use exact logical source and column spelling.",
                        "missing": "An empty cell is unavailable. Never coerce it to zero.",
                        "records": "Counts refer to the displayed scope. No population addition or intersection.",
+                       "coverage": "Use the bound date receipt only. Unresolved or upper-bound-only comparisons "
+                                   "cannot establish a complete partition of recorded values.",
                        "relationship": "Read the route and outcome together. Permission text alone grants no access. "
                                        "Coverage is directional. No study join is authorised.",
                        "encoding": "Finite syntax only. A token does not establish a clinical event.",

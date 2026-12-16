@@ -40,13 +40,13 @@ class FrequencyTests(unittest.TestCase):
         for k in (5, 7):
             for people in range(k, 25):
                 for extra in range(0, 40):
-                    # Only the minimum and its complement are distinguished.
+                    # The floor/complement bound is necessary but insufficient.
                     safe = any((above == 0) == (extra == 0) and
                                (above == 0 or above >= k) and
                                (people == above or people - above >= k)
                                for above in range(min(people, extra) + 1))
-                    self.assertEqual(observed(5*people + extra, people, k, "5_plus"),
-                                     not safe, (people, extra, k))
+                    if not safe:
+                        self.assertTrue(observed(5*people + extra, people, k, "5_plus"), (people, extra, k))
 
     def test_large_margins_do_not_expand_people(self):
         people = 10 ** 12

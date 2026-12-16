@@ -182,15 +182,26 @@ to promote a held package.
 The v1 producer assigns each eligible person to one frequency band per
 scope. For two through four records the reader tests whether each
 exact frequency can simultaneously be absent or reach the threshold.
-For five or more records it checks the minimum and its complement.
-The open band has no upper endpoint. An excess of records alone cannot
-be interpreted as a count of people. Passing this check does not prove
-that all possible subgroups are safe.
+For five or more records the same support rule applies to every occupied
+frequency. The open band has no upper endpoint. The reader tests whether
+at least one distribution satisfies all these conditions. It uses exact
+integer bounds and a bounded search over group sizes. Cases requiring
+that search above a threshold of 32 remain on hold for review. Excess
+records alone cannot be interpreted as a count of people. Feasibility
+does not establish the safety of the actual distribution.
 
 Published date and region details require compatible collection states.
 Labels consume minimum support even when counts are withheld. Displayed
 subsets must leave zero or sufficient support. Only reconcile availability,
 complete quality and year counts within the same selected rule and grain.
+Year and region labels need recorded values in the same source field.
+All date quality classes except missing consume recorded support. Where
+blank handling can differ, availability is an upper bound only. Ambiguous
+small residuals require review. These constraints refer to stored rows.
+Only direct, whole-source date receipts for the same selected field and
+dimension can corroborate an outcome. A failed or budget-skipped query
+can carry a reason and citations only. It cannot supply observations.
+A published partition may have no displayable calendar years.
 
 For a single direct, whole-source relationship the reviewed all-time
 binding must use the same person key and record grain as its population.
@@ -232,7 +243,13 @@ Optional top-level properties
                   separate choice. A common parser recognises configured
                   exclusions, quoted negatives and Unicode operators
                   across directories. Rephrase a conflicting query before
-                  using Enter. No local vocabulary is bundled.
+                  using Enter. An uncertain choice or question also
+                  requires clarification. Version 2 accepts an optional
+                  slashUnits array of approved units such as "mg/L".
+                  Each term rule may declare connectors as pairs such
+                  as [["in","wood"],["i","timber"]] if those qualifiers
+                  are configured. The connector is ignored only for
+                  the reviewed combination. No local vocabulary is bundled.
 
   synonyms        Array of objects containing source, field and terms.
                   Use one array of approved search terms per exact identity.

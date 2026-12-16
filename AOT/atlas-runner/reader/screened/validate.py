@@ -14,6 +14,7 @@ import json
 import re
 from collections import Counter, defaultdict
 from decimal import Decimal
+from math import gcd
 from pathlib import Path
 from typing import NamedTuple
 
@@ -507,6 +508,53 @@ def _checks(data, sources, fields, operations, populations, registry):
     return checks
 
 
+def _two_sizes(a, b, total):
+    """Can nonnegative multiples of a and b add to total?"""
+    common = gcd(a, b)
+    if total % common:
+        return False
+    # The least nonnegative solution of b*y == total (mod a)
+    # is enough. Larger ones can only consume more of the total.
+    m = a // common
+    return m == 1 or (total // common * pow(b // common, -1, m)) % m * b <= total
+
+
+def _open_band_supported(people, extra, k):
+    """Test support for each occupied frequency, without a maximum visit cap.
+
+    A group of size a contributes a nonnegative multiple of a extra visits.
+    Equal frequencies can merge. Work never scales with the record count.
+    Return None on an unresolved large-threshold case to require review.
+    """
+    if people < k or extra < 0:
+        return False
+    whole, rest = divmod(extra, people)
+    if not rest or k <= rest <= people - k:
+        return True  # Uniform or two adjacent frequencies.
+    if people < 2*k or extra // (whole + 1) < k:
+        return False  # A nonempty above-average group cannot reach k.
+    if people >= 4*k:
+        # The remaining cases are within k of a positive multiple of
+        # people. Three consecutive levels with at least k at each can
+        # span every integer within people - 3*k of that multiple.
+        return True
+    if k > 32:
+        return None
+    # Here at most three distinct frequencies fit. Try all unordered
+    # group sizes within the fixed bound. For sizes a,b,c we only need
+    # the residues of the coefficient of c modulo a/gcd(a,c), because
+    # a whole period adds a multiple of a.
+    for a in range(k, people // 2 + 1):
+        if _two_sizes(a, people - a, extra):
+            return True
+        for b in range(a, (people - a) // 2 + 1):
+            c = people - a - b
+            period = a // gcd(a, c)
+            if any(_two_sizes(a, b, extra - i*c) for i in range(min(period, extra // c + 1))):
+                return True
+    return False
+
+
 def _frequency_risk(row, k):
     """Check support feasibility using only the two published margins.
 
@@ -527,11 +575,7 @@ def _frequency_risk(row, k):
                     return False
         return True
     if band == "5_plus":
-        # At the minimum everyone has five visits. Otherwise there must
-        # be support for both the minimum and its complement, unless
-        # everyone can exceed the minimum. No assumed upper endpoint.
-        gap = n - 5 * p
-        return 0 < gap < p and (gap < k or p < 2 * k)
+        return _open_band_supported(p, n - 5*p, k) is not True
     return False
 
 
@@ -560,6 +604,8 @@ def _assessment(data):
         if operation["dimension"] in {"laboratory", "vital"}:
             channels[operation["table_name"], operation["value_column"]].append(operation)
     flags = set()
+    if "unresolved" in coverage_availability(data).values():
+        flags.add("uncertain")
     breakdowns = defaultdict(list)
     for row in data["test-coverage"]:
         if row["metric"] in {"year", "scope"}:
@@ -981,6 +1027,69 @@ def _pairs(data, k, resources, populations):
             comparable[left, right] = shared, label
 
 
+def coverage_availability(data):
+    """Compare v1 stored-row coverage to the exact field in the same return.
+
+    Return only comparison states by (source, column, dimension). A label
+    provides a lower bound on records, never an exact count or a person sum.
+    """
+    fields = _index(data.get("field-evidence", ()), "source_name column_name")
+    states = {}
+    quality_records = {}
+    # SQL field counts can trim spaces only, while coverage can also trim
+    # tabs and line breaks. Only types where non-null values cannot be blank
+    # support equality without an independently attested text predicate.
+    typed = {"date", "timestamp", "timestamp with time zone", "timestamp without time zone",
+             "smallint", "integer", "bigint", "boolean"}
+    for table, binding, dimension in (("atlas_date_quality_counts", "date_column", "date_quality"),
+                                       ("atlas_temporal_coverage_years", "date_column", "year"),
+                                       ("atlas_spatial_region_counts", "region_column", "region")):
+        groups = defaultdict(list)
+        for row in data.get(table, ()):
+            groups[row["table_name"], row[binding]].append(row)
+        for key, rows in groups.items():
+            identity = (*key, dimension)
+            support = _count(rows[0]["support_k"])
+            complete = rows[0]["partition_complete"] == "true"
+            if complete:
+                # All quality states except missing require a recorded value,
+                # including sentinel, out-of-range and unrecognised values.
+                bound = sum(_count(row["n_rows"]) for row in rows
+                            if dimension != "date_quality" or row["quality_state"] != "missing")
+                if dimension == "date_quality":
+                    quality_records[key] = bound
+                elif dimension == "year" and key in quality_records:
+                    # The complete quality partition uses the same v1 parser.
+                    _safe(support, quality_records[key] - bound)
+            else:
+                bound = support * len(rows)
+            field = fields.get(key)
+            if not field or field["availability_privacy_status"] != "screened_counts":
+                states[identity] = "not_released"
+                continue
+            if (field.get("record_scope") not in {"", "source_rows"} or
+                    field.get("measurement_basis") != "source_records" or
+                    field.get("denominator") != "stored_source_rows_including_repeats"):
+                states[identity] = "unresolved"
+                continue
+            available = _count(field["n_available"])
+            require(bound <= available, "Regional coverage exceeds available records" if dimension == "region"
+                    else "Date coverage exceeds available records")
+            exact = field.get("column_type", "").lower() in typed
+            states[identity] = "matched" if exact else "upper_bound_only"
+            if not complete:
+                continue
+            if exact:
+                if dimension == "date_quality":
+                    require(bound == available, "Inconsistent recorded date quality")
+                # Every omitted recorded group of a published v1 partition
+                # was screened before projection, including its complements.
+                _safe(support, available - bound)
+            elif 0 < available - bound < support:
+                states[identity] = "unresolved"
+    return states
+
+
 def _coverage(data, k, sources, fields):
     dates = _index(data["atlas_temporal_coverage"], "table_name")
     require(sources.keys() == dates.keys(), "Incomplete date inventory")
@@ -1001,7 +1110,8 @@ def _coverage(data, k, sources, fields):
                 "Unbound or conflicting date metadata")
     status_rows = _index(data["atlas_coverage_status"], "table_name column_name dimension", blank=True)
     complete = {"published", "partial_labels_counts_withheld", "missing_person_key", "withheld_privacy"}
-    unavailable = {"inapplicable", "no_approved_key", "needs_semantics", "absent", "reference_records"}
+    unavailable = {"inapplicable", "no_approved_key", "needs_semantics", "absent", "reference_records",
+                   "query_failed", "budget_skipped"}
     for (src, col, dimension), item in status_rows.items():
         require(src in sources and (not col or (src, col) in fields), "Unbound coverage status")
         collection, release = item["collection_status"], item["release_status"]
@@ -1010,7 +1120,8 @@ def _coverage(data, k, sources, fields):
                 and ((collection == "complete" and release in complete)
                      or (collection in unavailable and release == collection))
                 and (release != "partial_labels_counts_withheld" or dimension in {"year", "region"})
-                and (col or release not in {"published", "partial_labels_counts_withheld"}),
+                and (col or release not in {"published", "partial_labels_counts_withheld",
+                                           "query_failed", "budget_skipped"}),
                 "Invalid coverage state")
     _index(data["atlas_spatial_region_coverage"], "region_code domain")
     for row in data["atlas_spatial_region_coverage"]:
@@ -1106,10 +1217,51 @@ def _coverage(data, k, sources, fields):
             if year == "published":
                 require(years[key] == valid_dates[key], "Inconsistent calendar and quality totals")
             require(year_minimum[key] <= valid_dates[key], "Unsupported calendar labels")
-        field = fields[key]
-        if field["availability_privacy_status"] == "screened_counts":
-            require(max(years[key], year_minimum[key], valid_dates[key]) <= _count(field["n_available"]),
-                    "Date coverage exceeds available records")
+    coverage_availability(data)
+
+
+# This version's selected date coverage and its operation receipt share
+# one rule per field in the same authenticated return. A historical
+# region operation with no field binding cannot establish that identity.
+_COVERAGE_OPERATIONS = {
+    "query_failed": {"failed"},
+    "budget_skipped": {"budget_skipped"},
+    "published": {"published"},
+    "partial_labels_counts_withheld": {"withheld_privacy"},
+    "withheld_privacy": {"withheld_privacy"},
+    "missing_person_key": {"incomplete_support"},
+    "no_approved_key": {"inapplicable", "unavailable"},
+    "needs_semantics": {"inapplicable", "unavailable"},
+    "absent": {"inapplicable", "unavailable"},
+    "inapplicable": {"inapplicable"},
+    "reference_records": {"assessed", "unavailable"},
+}
+
+
+def coverage_receipts(data):
+    """Validate shared v1 date outcomes. Return only exact operation keys."""
+    selected = {row["source_name"]: row["date_column"] for row in data["source-evidence"]}
+    years = {(row["table_name"], row["date_column"]) for row in data["atlas_temporal_coverage_years"]}
+    operations = _index(data["measurement-operations"], "table_name dimension value_column", blank=True)
+    links = {}
+    for status in data["atlas_coverage_status"]:
+        src, col, dim = (status[k] for k in ("table_name", "column_name", "dimension"))
+        if dim not in ("year", "date_quality", "date_format") or not col or col != selected.get(src):
+            continue
+        key = (src, dim, "")
+        op = operations.get(key)
+        if (not op or op["date_column"] != col or op["key_route"] != "direct"
+                or op["denominator"] != "whole_source"):
+            continue
+        release = status["release_status"]
+        expected = _COVERAGE_OPERATIONS.get(release, ())
+        # Publication of the full underlying partition is possible even
+        # when none of its categories are displayable calendar years.
+        if dim == "year" and release == "published" and (src, col) not in years:
+            expected = {"no_usable_values"}
+        require(op["status"] in expected, "Conflicting coverage operation")
+        links[src, col, dim] = key
+    return links
 
 
 def validate(site: Path, *, vocabulary=None, prior_margins=None) -> dict:
@@ -1148,6 +1300,7 @@ def validate(site: Path, *, vocabulary=None, prior_margins=None) -> dict:
         _facets(data, k, owners, vocabulary)
         _pairs(data, k, resources, populations)
         _coverage(data, k, sources, fields)
+        coverage_receipts(data)
         require(_assessment(data).feasible, "Impossible joint population support")
         return data
     except (OSError, KeyError, TypeError, csv.Error, ArithmeticError, RecursionError, UnicodeError) as exc:

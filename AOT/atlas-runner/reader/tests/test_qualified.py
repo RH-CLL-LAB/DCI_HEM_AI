@@ -26,6 +26,21 @@ def policy():
 
 
 class QualifiedTests(unittest.TestCase):
+    def test_reviewed_connectors_and_slash_units(self):
+        obj = policy()
+        obj["slashUnits"] = ["mL/min", "kg/m2"]
+        obj["rules"][2]["connectors"] = [["in", "wood"], ["i", "timber"]]
+        self.assertEqual(build._discovery(obj, {"plan"}, ""), obj)
+        for invalid in (["anything"], ["a/"], ["ml / min"], ["ml/min", "ML/min"], ["x/y?"]):
+            with self.subTest(units=invalid), self.assertRaises(ValueError):
+                build._discovery(dict(obj, slashUnits=invalid), {"plan"}, "")
+        for i, pairs in ((2, [["not", "wood"]]), (2, [["in", "other"]]), (0, [["in", "wood"]]),
+                         (2, [["in"]]), (2, [["i", "oak"], ["i", "oak"]])):
+            trial = deepcopy(obj)
+            trial["rules"][i]["connectors"] = pairs
+            with self.subTest(index=i, pairs=pairs), self.assertRaises(ValueError):
+                build._discovery(trial, {"plan"}, "")
+
     def test_policy_contract(self):
         obj = policy()
         self.assertEqual(build._discovery(obj, {"plan"}, ""), obj)

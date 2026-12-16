@@ -237,6 +237,13 @@ def project(t, site, profile, guides, help_text, synonyms, *, decision=None, exp
                 testClasses=TEST_CLASSES, testMetrics=TEST_METRICS,
                 fieldStep=field_step, fields=field_parts, tests=test_parts, references=reference_parts,
                 contract=t["rebuild-contract"], profile=profile, outcomes=m["outcomes"])
+    # The source view, time directory and feasibility notes must not
+    # substitute an older summary for an explicit unmeasured assessment.
+    failures = [[row["table_name"], row["column_name"], row["release_status"]]
+                for row in t["atlas_coverage_status"] if row["dimension"] == "year"
+                and row["release_status"] in {"query_failed", "budget_skipped"}]
+    if failures:
+        meta["yearFailures"] = failures
     write(site/"reader-index.js","window.evidenceIndex="+encode(meta)+";\n")
     write(site/"catalogue.json",encode(catalog)+"\n")
     return sizes, states, totals

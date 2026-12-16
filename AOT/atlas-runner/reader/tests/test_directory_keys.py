@@ -46,6 +46,27 @@ const exercise=()=>{
  run('-'+subject);
  if(hits.length||!out.textContent.includes('Clarify your search'))throw Error('Leading minus');
  if(named){
+   for(const q of ['grove / marker','grove/marker','grove (marker?)','grove (marker)',
+                   'grove marker?','grove or marker','grove eller marker','X001?','X001/','X001 &']){
+    run(q);
+    if(hits.length||out.querySelector('.direct-match')||!out.textContent.includes('Clarify your search'))
+      throw Error('Ambiguous query selected a result');
+   }
+   run('grove mL/min');
+   if(!out.textContent.includes('Two meanings')||hits.length)throw Error('Unit was treated as a choice');
+   if(main.dataset.ready!=='reference'){
+    function signature(query){
+     run(query);
+     if(hits.length||out.querySelector('.direct-match'))throw Error('Specimen cannot select a direct match');
+     return Array.from(out.querySelectorAll('.list a'),a=>a.hash).join('|');
+    }
+    const short=signature('bud wood');
+    if(!short.includes('X001')||signature('bud in wood')!==short||signature('bud i timber')!==short)
+      throw Error('Reviewed connector changed the results');
+    for(const invalid of ['bud of wood','bud in in wood','bud in oak','bud wood in','in bud wood']){
+     if(signature(invalid))throw Error('Unapproved phrase broadened the search');
+    }
+   }
    run('grove-oak');
    if(!out.textContent.includes('Two meanings'))throw Error('Internal hyphen');
    for(const positive of ['grove marker','X001']){
@@ -71,7 +92,11 @@ class DirectoryKeys(unittest.TestCase):
             path = args["settings"]
             config = json.loads(path.read_bytes())
             config["profile"]["labels"]["X001"] = "Grove marker"
+            config["profile"]["aliases"]["X001"] = "Wood"
             config["discovery"] = policy()
+            config["discovery"]["rules"][2]["terms"] = ["Grove marker"]
+            config["discovery"]["rules"][2]["connectors"] = [["in", "wood"], ["i", "timber"]]
+            config["discovery"]["slashUnits"] = ["mL/min"]
             path.write_bytes(package.encode(config).encode("utf-8"))
             pin = build.build(**dict(args, config_sha256=package.digest(path)))
             page = Path(work) / "browser"

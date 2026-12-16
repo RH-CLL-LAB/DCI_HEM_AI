@@ -133,6 +133,7 @@ class CoverageIntegrityTests(unittest.TestCase):
 
     def test_regional_and_date_capacity_are_separate(self):
         data = availability(coverage([], 0), 0)
+        data[QUALITY][0]["quality_state"] = "missing"
         regional = coverage([155], region=True)
         field = data["field-evidence"][0]["column_name"]
         data[STATUS].append(dict(regional[STATUS][0], column_name=field))

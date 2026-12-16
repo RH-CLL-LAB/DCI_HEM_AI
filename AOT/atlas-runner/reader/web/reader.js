@@ -63,7 +63,12 @@ function parseSearch(raw,identity){
  const text=raw.normalize('NFKC'), chars=Array.from(text);
  const letter=c=>!!c&&/[\p{L}\p{N}\p{M}]/u.test(c);
  const words=norm(text), tokens=words.split(' ');
- let ambiguous=!!raw&&!words;
+ // Slash units are literal search text. A separator or question mark
+ // cannot silently turn a choice into a direct result.
+ const units=P.discovery?.slashUnits||[];
+ const alternative=text.split(/\s+/u).some(token=>token.includes('/')&&
+   !units.some(unit=>unit.toLowerCase()===token.toLowerCase()));
+ let ambiguous=!!raw&&!words||!identity&&(alternative||/[?&|\u2044]/u.test(text));
  for(let i=0;i<chars.length&&!ambiguous;i++){
   const c=chars[i];
   // Only an internal joining hyphen is part of an ordinary term. Quotes,
@@ -71,13 +76,13 @@ function parseSearch(raw,identity){
   if((c==='-'||c==='\u2010')&&letter(chars[i-1])&&letter(chars[i+1]))continue;
   if(/[\p{Pd}\p{Sm}\p{Cf}!]/u.test(c))ambiguous=true;
  }
- const negatives=['no','not','non','without','except','excluding','exclude','minus','neither','nor',
+ const negatives=['no','not','non','without','except','excluding','exclude','minus','neither','nor','or','eller','versus','vs',
   ...(P.discovery?.negations||[]).map(norm)];
  if(!(identity&&!/\s/u.test(raw))&&tokens.some(t=>negatives.includes(t)))ambiguous=true;
  return {words,ambiguous};
 }
 // A qualifier can narrow a query, never supply new evidence or override a source selection.
-function intentFor(q,view,identity){
+function intentFor(q,view,identity,raw){
  const cfg=P.discovery;
  if(!q||!cfg||identity)return null;
  if(Array.isArray(cfg))return cfg.find(h=>h.queries.some(t=>norm(t)===q));
@@ -95,7 +100,12 @@ function intentFor(q,view,identity){
  const {rule,rest}=choices[0];
  if(choices.some(x=>x.rule!==rule&&(x.rest.length===rest.length||
    x.rule.queries.some(name=>norm(name).split(' ').every(w=>rest.includes(w))))))return clarify;
- if(rule.intent==='explicit'&&!rest.length)return null;
+ if(rule.intent==='explicit'&&!rest.length)
+  return rule.queries.some(t=>t.toLowerCase()===raw.replace(/\s+/gu,' '))?null:clarify;
+ // Remove a connector only in a reviewed term + connector + specimen
+ // sequence. All other words remain filters, even in a different order.
+ if(rest.length===2&&rule.connectors?.some(([link,word])=>link===rest[0]&&word===rest[1])&&
+    rule.queries.some(name=>q===norm(name)+' '+rest.join(' ')))rest.shift();
  const qualifiers=rest.map(word=>cfg.qualifiers.map(group=>group.map(norm)).find(group=>group.includes(word))||[word]);
  const terms=view==='reference'&&rule.references.length?rule.references:rule.terms;
  return {...rule,qualifiers,terms,links:rule.links.filter(([,route,target])=>route!==view||norm(target)!==q)};
@@ -130,7 +140,7 @@ function directory(entries,filters=[],placeholder='Search this view'){
    displayed=search.value;const raw=displayed.trim().toLowerCase();
    const identifier=raw&&identities.has(raw);
    const {words:q,ambiguous}=parseSearch(raw,identifier);
-   const hint=ambiguous?clarify:catalog&&intentFor(q,view,identifier);
+   const hint=ambiguous?clarify:catalog&&intentFor(q,view,identifier,raw);
    const needles=hint?hint.terms.map(norm):[q], terms=needles.map(matcher);
    const qualifiers=hint?.qualifiers||[];
    const matches=(value,r)=>{
@@ -428,8 +438,9 @@ function timeLayers(s,jobs){
   const caution=key==='candidate_year'&&j.screen==='screened'?' · Year only. Day and month order unresolved.':'';
   return {key,label,status:j.screen,message:message+caution};
  }
- const primary=s.year_evidence||(s.date_column?'Primary status unavailable':'No date selected');
- return [{key:'primary',label:'Primary years',status:s.year_evidence||'unlisted',message:readable(primary)},
+ const failure=X.yearFailures?.find(([src,col])=>src===s.source_name&&col===s.date_column)?.[2];
+ const primary=failure||s.year_evidence||(s.date_column?'Primary status unavailable':'No date selected');
+ return [{key:'primary',label:'Primary years',status:failure||s.year_evidence||'unlisted',message:readable(primary)},
          layer('annual','Supplementary annual'),layer('candidate_year','Candidate years')];
 }
 function timeSummary(s,layers){
@@ -453,7 +464,7 @@ async function time(params){
  const older=d.atlas_temporal_coverage_years.filter(r=>r.date_column===s.date_column), regions=d.atlas_spatial_region_counts;
  const layers=timeLayers(s,jobs);
  let html=intro+sourceNav(name)+panel(name, (s.date_column?fieldLink(name,s.date_column):'No date selected')+text(e(s.date_meaning))+timeSummary(s,layers)+
- note('Clinical timing unverified. '+e(s.format_review)+' '+e(P.sourceNotes[name]))+small('Primary parser · '+e(s.parse_result||s.year_evidence))+cite('source-evidence',name));
+ note('Clinical timing unverified. '+e(s.format_review)+' '+e(P.sourceNotes[name]))+small('Primary parser · '+e(X.yearFailures?.some(([src,col])=>src===name&&col===s.date_column)?layers[0].message:s.parse_result||s.year_evidence))+cite('source-evidence',name));
  for(const job of relevant){
   const values=await load('group-'+jobs.indexOf(job));
   const years=values.filter(x=>/^\d{4}$/.test(x.group_value)).map(x=>x.group_value).sort();
@@ -465,12 +476,14 @@ async function time(params){
   (candidate?note('Year only. Day and month order and event timing remain unresolved. The primary parser result is unchanged.'):small('Missing year is a separate state. Repeated people can appear in more than one year.'))+
   (values.length?yearChart(values,years)+groupsTable(values,job.module)+cite('aggregate-products',job.id+' / all / year or state shown'):small('No released year groups. Never infer zero observations.'))+cite('collection-outcomes',job.id)+a('Check assessment','check',{id:job.id}));
  }
- const primaryReason=!s.date_column?'No date selected for this source.':
+ const unavailable={query_failed:'The primary year query failed.',budget_skipped:'The query budget prevented the primary year assessment.'};
+ const reason=unavailable[layers[0].status];
+ const primaryReason=reason?reason+' No primary year count is available. This cannot establish an absence of records.':!s.date_column?'No date selected for this source.':
   /no[ _-]+usable/i.test(s.year_evidence)?'No usable years released by this parser.':
   'No primary year rows released. Check the primary status and the separate supplementary assessments.';
  html+=panel('Primary year evidence',tag(layers[0].message)+
  (older.length?table(['Year label','Records','Release'],older.map(r=>[e(r.year),num(r.n_rows),plain(r.count_privacy_status)]))+cite('atlas_temporal_coverage_years',name+' / '+s.date_column+' / year'):text(primaryReason))+
- detail('Date quality and selection',table(['Field','State','Records'],d.atlas_date_quality_counts.map(r=>[e(r.date_column),plain(r.quality_state),num(r.n_rows)]))+table(['Dimension','Collection','Release'],d.atlas_coverage_status.map(r=>[plain(r.dimension),plain(r.collection_status),plain(r.release_status)]))+cite('atlas_date_quality_counts',name+' / '+s.date_column)+cite('atlas_coverage_status',name+' / column and dimension')));
+ detail('Date quality and selection',table(['Field','State','Records'],d.atlas_date_quality_counts.map(r=>[e(r.date_column),plain(r.quality_state),num(r.n_rows)]))+table(['Dimension','Field','Collection','Release'],d.atlas_coverage_status.map(r=>[plain(r.dimension),e(r.column_name),plain(r.collection_status),plain(r.release_status)]))+cite('atlas_date_quality_counts',name+' / '+s.date_column)+cite('atlas_coverage_status',name+' / column and dimension')));
  const remit=(await load('regions')).filter(r=>r.domain===s.domain);
  return html+panel('Regional evidence',tag(s.region_evidence)+text(e(s.regions_released||'No regional counts established here.'))+
  note('Region role unverified. Residence, treatment location and reporting authority can differ. Keep region totals separate from years.')+

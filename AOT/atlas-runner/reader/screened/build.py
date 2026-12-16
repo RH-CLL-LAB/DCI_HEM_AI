@@ -132,7 +132,7 @@ def _search_key(value):
 
 def _discovery(settings, studies, vital):
     """External search vocabulary only. Do not assign observation status."""
-    _record(settings, {"version", "rules"}, {"negations", "qualifiers"})
+    _record(settings, {"version", "rules"}, {"negations", "qualifiers", "slashUnits"})
     version = settings["version"]
     require(type(version) is int and version in (1, 2), "Unsupported search policy")
 
@@ -146,7 +146,11 @@ def _discovery(settings, studies, vital):
 
     blocked = set()
     if version == 2:
-        _record(settings, {"version", "rules", "negations", "qualifiers"})
+        _record(settings, {"version", "rules", "negations", "qualifiers"}, {"slashUnits"})
+        units = _strings(settings.get("slashUnits", []))
+        require(len(units) <= 32 and len({u.lower() for u in units}) == len(units) and
+                all(re.fullmatch(r"[a-zA-Z0-9]{1,12}(?:/[a-zA-Z0-9.]{1,12}){1,2}", u) for u in units),
+                "Invalid slash unit")
         blocked = labels(settings["negations"], 32, tokens=True)
         require(blocked, "Missing exclusion vocabulary")
         equivalents = _list(settings["qualifiers"])
@@ -165,7 +169,7 @@ def _discovery(settings, studies, vital):
         required = {"queries", "terms", "title", "body", "links"}
         if version == 2:
             required |= {"intent", "references"}
-        _record(rule, required)
+        _record(rule, required, {"connectors"} if version == 2 else ())
         _text(rule["title"])
         _text(rule["body"])
         words = labels(rule["queries"], 30)
@@ -181,6 +185,17 @@ def _discovery(settings, studies, vital):
             intent = rule["intent"]
             require(intent in ("guide", "term", "related", "explicit")
                     and (intent == "guide") == (not terms), "Invalid search intent")
+            if "connectors" in rule:
+                pairs = _list(rule["connectors"])
+                require(intent == "term" and 0 < len(pairs) <= 32, "Invalid connector rule")
+                used = set()
+                for pair in pairs:
+                    require(len(_list(pair)) == 2, "Invalid connector pair")
+                    link, qualifier = _strings(pair)
+                    require(link in {"in", "i"} and link not in known
+                            and qualifier == _search_key(qualifier) and qualifier in known - blocked
+                            and (link, qualifier) not in used, "Unreviewed connector or qualifier")
+                    used.add((link, qualifier))
             if intent == "explicit":
                 require(words == terms and not links, "Explicit search must preserve its identity")
         for link in links:
