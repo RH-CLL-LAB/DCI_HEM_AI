@@ -180,11 +180,17 @@ input, coverage, person support or denominator check. There is no option
 to promote a held package.
 
 The v1 producer assigns each eligible person to one frequency band per
-scope. A positive gap from a band endpoint bounds the number of people
-who depart from it. Forced small groups require review. The gap itself
-does not generally count people. Published year and region subsets must
-leave either no rows or a supported remainder. Compare complete quality
-and year counts only for the same selected v1 rule and row population.
+scope. For two through four records the reader tests whether each
+exact frequency can simultaneously be absent or reach the threshold.
+For five or more records it checks the minimum and its complement.
+The open band has no upper endpoint. An excess of records alone cannot
+be interpreted as a count of people. Passing this check does not prove
+that all possible subgroups are safe.
+
+Published date and region details require compatible collection states.
+Labels consume minimum support even when counts are withheld. Displayed
+subsets must leave zero or sufficient support. Only reconcile availability,
+complete quality and year counts within the same selected rule and grain.
 
 For a single direct, whole-source relationship the reviewed all-time
 binding must use the same person key and record grain as its population.
@@ -192,7 +198,11 @@ Confirm this producer contract before use. A different key or filtered
 window needs a separately reviewed adapter. A zero match is an assessed
 outcome. Mixed directions mean different people repeat on the two sides.
 Terminal failures and withholding retain their reason and blank counts.
-The portable tests send invented R release outcomes through the reader.
+The reader checks the feasibility of the eight protected relationship
+groups together. A linked subset cannot set a whole-source denominator.
+Route and permitted-use text must agree. Neither authorises a study join.
+Fictional receipts pass through the R public release adapter, then the
+reader's validation, lookup and projection. These tests use no database.
 
 The optional prior_margins argument to screened.validate.validate is
 for an independent, authorised review of comparable margins. Supply
@@ -219,7 +229,10 @@ Optional top-level properties
                   Qualifiers narrow matches. Negation and exclusion
                   operators require clarification before navigation.
                   Exact codes retain priority. Reference links require a
-                  separate choice. No local vocabulary is bundled.
+                  separate choice. A common parser recognises configured
+                  exclusions, quoted negatives and Unicode operators
+                  across directories. Rephrase a conflicting query before
+                  using Enter. No local vocabulary is bundled.
 
   synonyms        Array of objects containing source, field and terms.
                   Use one array of approved search terms per exact identity.

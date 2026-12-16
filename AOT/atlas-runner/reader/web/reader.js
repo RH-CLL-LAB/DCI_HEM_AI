@@ -56,18 +56,32 @@ const norm=x=>String(x??'').toLowerCase().normalize('NFD').replace(/\p{M}/gu,'')
 const matcher=q=>{const words=norm(q).split(' ');return x=>words.every(w=>x.includes(w))};
 const sourceMenu=['source','Source',X.sources.slice().sort()];
 const unique=(arr,key)=>[...new Set(arr.map(x=>x[key]).filter(Boolean))].sort();
-// Resolve whole tokens before matching indexed text. A qualifier can narrow
-// a query, never supply new evidence or override a source selection.
-function intentFor(q,view,identity,raw){
+// Check operators on the original input in every directory. Normalising for
+// word matching first would erase the distinction between inclusion and exclusion.
+const clarify={title:'Clarify your search',body:'Exclusions, signs or multiple concepts need a separate search. Rephrase using one term or an exact identifier.',links:[],terms:[],intent:'guide'};
+function parseSearch(raw,identity){
+ const text=raw.normalize('NFKC'), chars=Array.from(text);
+ const letter=c=>!!c&&/[\p{L}\p{N}\p{M}]/u.test(c);
+ const words=norm(text), tokens=words.split(' ');
+ let ambiguous=!!raw&&!words;
+ for(let i=0;i<chars.length&&!ambiguous;i++){
+  const c=chars[i];
+  // Only an internal joining hyphen is part of an ordinary term. Quotes,
+  // brackets, a trailing sign or whitespace must not hide an operator.
+  if((c==='-'||c==='\u2010')&&letter(chars[i-1])&&letter(chars[i+1]))continue;
+  if(/[\p{Pd}\p{Sm}\p{Cf}!]/u.test(c))ambiguous=true;
+ }
+ const negatives=['no','not','non','without','except','excluding','exclude','minus','neither','nor',
+  ...(P.discovery?.negations||[]).map(norm)];
+ if(!(identity&&!/\s/u.test(raw))&&tokens.some(t=>negatives.includes(t)))ambiguous=true;
+ return {words,ambiguous};
+}
+// A qualifier can narrow a query, never supply new evidence or override a source selection.
+function intentFor(q,view,identity){
  const cfg=P.discovery;
- const clarify={title:'Clarify your search',body:'Negation or multiple concepts require separate searches. Rephrase using one term or an exact identifier.',links:[],terms:[],intent:'guide'};
- // Read operators before punctuation folding. Preserve ordinary internal
- // hyphens and exact identifiers. Never rank an excluded token as positive.
- if(/[≠−]|!=|(?:^|[\s([{,;:])(?:[-!–—]|non[-‐‑–\s])(?=\s*[\p{L}\p{N}("'])/u.test(raw))return clarify;
  if(!q||!cfg||identity)return null;
  if(Array.isArray(cfg))return cfg.find(h=>h.queries.some(t=>norm(t)===q));
  const tokens=q.split(' ');
- if(cfg.negations.some(x=>tokens.includes(norm(x))))return clarify;
  const choices=[];
  for(const rule of cfg.rules){
   for(const name of rule.queries){
@@ -111,11 +125,12 @@ function directory(entries,filters=[],placeholder='Search this view'){
   const catalog=['find','tests','reference'].includes(view);
   const items=entries.map(x=>({...x,terms:norm(x.terms),id:String(x.exact||'').toLowerCase(),exact:norm(x.exact),title:norm(x.heading)}));
   const identities=new Set(items.map(x=>x.id));
-  let selectable=false;
+  let selectable=false,displayed=null;
   function display(start=0,move=false){
-   const raw=search.value.trim().toLowerCase(),q=norm(raw);
+   displayed=search.value;const raw=displayed.trim().toLowerCase();
    const identifier=raw&&identities.has(raw);
-   const hint=catalog&&intentFor(q,view,identifier,raw);
+   const {words:q,ambiguous}=parseSearch(raw,identifier);
+   const hint=ambiguous?clarify:catalog&&intentFor(q,view,identifier);
    const needles=hint?hint.terms.map(norm):[q], terms=needles.map(matcher);
    const qualifiers=hint?.qualifiers||[];
    const matches=(value,r)=>{
@@ -146,8 +161,8 @@ function directory(entries,filters=[],placeholder='Search this view'){
    }
    if(q)filtered.sort((a,b)=>score(b)-score(a));
    const page=start>=filtered.length||!Number.isSafeInteger(start)||start<0?0:start;
-   selectable=!catalog||(!page&&filtered.length>0&&direct(filtered[0])&&
-    !filtered.slice(1).some(direct)&&(!hint||identifier));
+   selectable=!ambiguous&&(!catalog||(!page&&filtered.length>0&&direct(filtered[0])&&
+    !filtered.slice(1).some(direct)&&(!hint||identifier)));
    function result(x){
     const html=x.html();
     if(!catalog||!q)return html;
@@ -168,8 +183,9 @@ function directory(entries,filters=[],placeholder='Search this view'){
   }
   search.oninput=()=>display();
   search.onkeydown=ev=>{
-   if(ev.key!=='Enter')return;
+   if(ev.key!=='Enter'||ev.isComposing)return;
    ev.preventDefault();
+   if(search.value!==displayed){display();return}
    const first=out.querySelector('.list a'),choice=out.querySelector('.search-hint a');
    if(selectable)first?.click();else choice?.focus();
   };

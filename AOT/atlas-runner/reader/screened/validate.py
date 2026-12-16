@@ -508,16 +508,31 @@ def _checks(data, sources, fields, operations, populations, registry):
 
 
 def _frequency_risk(row, k):
-    """A positive gap bounds how many people depart from an endpoint.
+    """Check support feasibility using only the two published margins.
 
-    Every such person accounts for at least one unit of the gap. It is
-    generally not an exact person count. Test each band independently.
+    A bounded band has three possible visit classes. For a fixed set of
+    nonempty classes reserve k people in each. The remaining records must
+    lie between the endpoints, with even spacing for the two outer
+    classes alone. Test all seven supports in constant time and return
+    only a decision. A feasible support never proves actual safety.
     """
-    records, people = int(row["record_count"]), int(row["person_count"])
+    n, p = int(row["record_count"]), int(row["person_count"])
     band = row["group_value"]
     if band == "2_to_4":
-        return 0 < records - 2*people < k or 0 < 4*people - records < k
-    return band == "5_plus" and 0 < records - 5*people < k
+        for visits in ((2,), (3,), (4,), (2, 3), (3, 4), (2, 4), (2, 3, 4)):
+            free = p - k * len(visits)
+            rest = n - k * sum(visits)
+            if free >= 0 and visits[0] * free <= rest <= visits[-1] * free:
+                if visits != (2, 4) or rest % 2 == 0:
+                    return False
+        return True
+    if band == "5_plus":
+        # At the minimum everyone has five visits. Otherwise there must
+        # be support for both the minimum and its complement, unless
+        # everyone can exceed the minimum. No assumed upper endpoint.
+        gap = n - 5 * p
+        return 0 < gap < p and (gap < k or p < 2 * k)
+    return False
 
 
 class _Assessment(NamedTuple):
@@ -811,27 +826,112 @@ PAIR_UNASSESSED = {
     "query_failed", "budget_skipped", "invalid_evidence",
 }
 PAIR_MATCHED = {"one_to_one", "one_to_many", "many_to_one", "many_to_many", "mixed_direction"}
+PAIR_USE = {
+    "requires_bridge": "blocked_missing_bridge",
+    # This shared v1 wording is descriptive. It cannot upgrade a route.
+    "needs_review": "reviewed_aggregate_check_only",
+    "reviewed_same_database": "reviewed_aggregate_check_only",
+}
 
 
-def _cardinality(label, shared, limits, k):
-    """Necessary v1 bounds. The producer withholds positive cells below k."""
-    require((label == "no_matches") == (shared == 0), "Contradictory match status")
-    if shared == 0:
-        return
-    require(label in PAIR_MATCHED, "Invalid relationship cardinality")
-    minimum = 0
-    for side, (lo, hi) in limits.items():
-        many = label in {"many_to_many", "mixed_direction",
-                         "many_to_one" if side == "left" else "one_to_many"}
-        if many:
-            require(hi >= k, "Insufficient matched repeat support")
-            minimum += max(k, lo)
+def _pair_permissions(original, evidence, row):
+    """Bind the permission to the same registered direction and terminal result."""
+    route = original["route_status"]
+    require(all(evidence[x] == v for x, v in original.items())
+            and evidence["person_join_authorized"] == "FALSE"
+            and row["study_join_authorised"] == "FALSE"
+            and (row["pair"], row["left"], row["right"]) ==
+                (original["id"], original["left"], original["right"]),
+            "Inconsistent relationship evidence")
+    require(route in PAIR_USE and evidence["permitted_use"] == PAIR_USE[route],
+            "Unsupported relationship use")
+    require(route == "reviewed_same_database" or route == row["status"],
+            "Unsupported relationship route")
+
+
+def _pair_patterns():
+    """All possible zero/positive supports, independent of any actual return."""
+    patterns = defaultdict(list)
+    for mask in range(256):
+        # R relationship_cells order. The absent/absent cell is always empty.
+        l1, lr, r1, rr, single, left, right, both = (bool(mask & (1 << i)) for i in range(8))
+        if both:
+            label = "many_to_many"
+        elif left and right:
+            label = "mixed_direction"
+        elif left or right:
+            label = "many_to_one" if left else "one_to_many"
         else:
-            require(lo == 0, "Inconsistent single-record relationship")
-    # Mixed directions are two disjoint matched groups. In many-to-many
-    # the same matched people may supply both sides' repeat support.
-    if label == "mixed_direction":
-        require(minimum <= shared, "Insufficient mixed-direction support")
+            label = "one_to_one" if single else "no_matches"
+        # Each axis has three states: one visit, repeated visits, absent.
+        cells = ((single, right, l1), (left, both, lr), (r1, rr, False))
+        # For each subset of rows, mark all reachable columns.
+        a, b, c = (sum(1 << j for j, hit in enumerate(row) if hit) for row in cells)
+        neighbors = (0, a, b, a | b, c, a | c, b | c, a | b | c)
+        patterns[label].append((tuple(map(sum, cells)), tuple(map(sum, zip(*cells))), neighbors))
+    return dict(patterns)
+
+
+_PAIR_PATTERNS = _pair_patterns()
+
+
+class _PairSide(NamedTuple):
+    people: int
+    min_repeat: int
+    max_repeat: int
+
+
+def _pair_cuts(side, absent, positive, k, *, minimum):
+    """Residual capacities of all eight subsets on one axis, after reserving k."""
+    one, repeat, missing = positive
+    present = side.people - k * (one + repeat)
+    absent -= k * missing
+    low = max(0, side.min_repeat - k * repeat)
+    high = min(present, side.max_repeat - k * repeat)
+    if absent < 0 or low > high:
+        return None
+    # Both present groups together have a fixed total even if their split
+    # is unknown. A cut containing only one uses the appropriate bound.
+    bounds = (0, present - high, low, present) if minimum else (0, present - low, high, present)
+    return bounds + tuple(x + absent for x in bounds)
+
+
+def _pair_feasible(label, shared, left, right, k):
+    """Test bounded transportation cuts only, never construct or return counts.
+
+    After allocating a minimum of k to each positive cell, each subset of
+    rows must be able to send its mandatory residual to its neighbors.
+    These are the min-cut inequalities for a bipartite flow with a fixed
+    present total and optional repeat bounds on either side. Integer
+    capacities make them sufficient. Work is independent of population size.
+    """
+    if not 0 <= shared <= min(left.people, right.people):
+        return False
+    for rows, cols, neighbors in _PAIR_PATTERNS.get(label, ()):
+        need = _pair_cuts(left, right.people - shared, rows, k, minimum=True)
+        if need is None:
+            continue
+        room = _pair_cuts(right, left.people - shared, cols, k, minimum=False)
+        if room is not None and all(n <= room[target] for n, target in zip(need, neighbors)):
+            return True
+    return False
+
+
+def _pair_side(n, resource, populations, records):
+    source = resource["sources"]
+    pop = populations.get(source)
+    if pop and pop["route"] == "direct" and pop["denominator"] == "whole_source":
+        # Only a single comparable v1 source establishes both margins.
+        require(n == _count(pop["people"]), "Wrong relationship population")
+        repeated = _count(pop["repeated"])
+        return _PairSide(n, repeated, repeated), True
+    # A linked-only population is not the pair denominator. Where the
+    # physical volume is known, each repeating key needs an extra record.
+    total = records.get(source)
+    if total is None:
+        return _PairSide(n, 0, n), False
+    require(n <= total, "Relationship exceeds stored records")
+    return _PairSide(n, 0, min(n, total - n)), False
 
 
 def _pairs(data, k, resources, populations):
@@ -840,22 +940,15 @@ def _pairs(data, k, resources, populations):
     coverage = _index(data["relationship-coverage"], "pair")
     require(registered.keys() == evidence.keys() <= coverage.keys(), "Missing registered relationship")
     _index(coverage.values(), "left right")
+    records = {r["source_name"]: _count(r["n_rows"]) for r in data["source-evidence"] if r["n_rows"]}
+    comparable = {}
     for pair, row in coverage.items():
         left, right, state = row["left"], row["right"], row["status"]
         require(left in resources and right in resources and left != right
                 and row["time_scope"] == "all_time_no_clinical_window" and row["study_join_authorised"] == "FALSE",
                 "Unsupported study linkage")
         if pair in registered:
-            original, ev = registered[pair], evidence[pair]
-            require(all(ev[x] == v for x, v in original.items())
-                    and ev["person_join_authorized"] == "FALSE" and (ev["left"], ev["right"]) == (left, right),
-                    "Inconsistent relationship evidence")
-            route = original["route_status"]
-            if route == "reviewed_same_database":
-                require(ev["permitted_use"] == "reviewed_aggregate_check_only", "Unsupported relationship use")
-            else:
-                require(route == state and state in {"requires_bridge", "needs_review"},
-                        "Unsupported relationship route")
+            _pair_permissions(registered[pair], evidence[pair], row)
         else:
             require(state == "needs_review", "Unregistered relationship result")
         if state != "published":
@@ -864,22 +957,28 @@ def _pairs(data, k, resources, populations):
             continue
         shared = _count(row["shared"])
         _safe(k, shared)
-        limits = {}
+        sides = []
+        exact = True
         for side in ("left", "right"):
             n, only = _counts(row, f"people_{side} only_{side}", k)
             require(n == shared + only, "Relationship denominator mismatch")
             _ratio(row["coverage_" + side], shared, n)
-            source = resources[row[side]]["sources"]
-            limits[side] = (0, shared)
-            if source in populations and populations[source]["denominator"] == "whole_source":
-                pop = populations[source]
-                require(str(n) == pop["people"], "Wrong relationship population")
-                # Only reviewed all-time v1 pairs with a single direct, whole-source
-                # binding use the producer's common person key and record grain.
-                if pop["route"] == "direct" and registered[pair]["route_status"] == "reviewed_same_database":
-                    repeats = int(pop["repeated"])
-                    limits[side] = (max(0, repeats - only), min(shared, repeats))
-        _cardinality(row["cardinality"], shared, limits, k)
+            if shared == 0 or shared == n:
+                require(Decimal(row["coverage_" + side]) == int(shared == n),
+                        "Inconsistent relationship endpoint")
+            bounds, bound = _pair_side(n, resources[row[side]], populations, records)
+            sides.append(bounds)
+            exact = exact and bound
+        require(sum(x.people for x in sides) - shared <= _RANGE, "Excessive relationship volume")
+        label = row["cardinality"]
+        require(_pair_feasible(label, shared, sides[0], sides[1], k), "Impossible relationship support")
+        if exact:
+            # Matching source populations already bind the two denominators.
+            # The shared count and the inverse label then determine all margins.
+            inverse = {"one_to_many": "many_to_one", "many_to_one": "one_to_many"}.get(label, label)
+            if (right, left) in comparable:
+                require(comparable[right, left] == (shared, inverse), "Conflicting reversed relationship")
+            comparable[left, right] = shared, label
 
 
 def _coverage(data, k, sources, fields):
@@ -901,30 +1000,42 @@ def _coverage(data, k, sources, fields):
                 and row["date_privacy_status"] == "withheld_exact_clinical_bounds",
                 "Unbound or conflicting date metadata")
     status_rows = _index(data["atlas_coverage_status"], "table_name column_name dimension", blank=True)
+    complete = {"published", "partial_labels_counts_withheld", "missing_person_key", "withheld_privacy"}
+    unavailable = {"inapplicable", "no_approved_key", "needs_semantics", "absent", "reference_records"}
     for (src, col, dimension), item in status_rows.items():
         require(src in sources and (not col or (src, col) in fields), "Unbound coverage status")
+        collection, release = item["collection_status"], item["release_status"]
         require(dimension in {"date_quality", "date_format", "year", "region"}
                 and (dimension == "region" or col == sources[src]["date_column"])
-                and item["release_status"] in {"published", "no_approved_key", "absent", "missing_person_key",
-                    "partial_labels_counts_withheld", "withheld_privacy", "needs_semantics", "inapplicable",
-                    "reference_records"}, "Invalid coverage state")
+                and ((collection == "complete" and release in complete)
+                     or (collection in unavailable and release == collection))
+                and (release != "partial_labels_counts_withheld" or dimension in {"year", "region"})
+                and (col or release not in {"published", "partial_labels_counts_withheld"}),
+                "Invalid coverage state")
     _index(data["atlas_spatial_region_coverage"], "region_code domain")
     for row in data["atlas_spatial_region_coverage"]:
         if row["n_rows"]:
             require(row["coverage_status"] == "observed" and _count(row["n_rows"]) >= k, "Invalid regional evidence")
-    years = {}
+    years = Counter()
+    year_minimum = Counter()
     valid_dates = Counter()
+    quality_partitions = set()
+    # _operations verifies the v1 source key status, route and denominator.
+    # A linked subset cannot cap the person support of a whole-source bin.
+    people = {r["table_name"]: _count(r["people"]) for r in data["source-populations"]
+              if r["route"] == "direct" and r["denominator"] == "whole_source"}
     for name, binding, label in (("atlas_temporal_coverage_years", "date_column", "year"),
                                   ("atlas_date_quality_counts", "date_column", "quality_state"),
                                   ("atlas_spatial_region_counts", "region_column", "region_code")):
         rows = _index(data[name], f"table_name {binding} {label}")
         states = defaultdict(set)
         volumes = Counter()
+        minimum = Counter()
         thresholds = {}
         dimension = {"year": "year", "region_code": "region", "quality_state": "date_quality"}[label]
         for (src, column, value), row in rows.items():
             support = _count(row["support_k"])
-            require((src, column) in fields and support >= k
+            require((src, column) in fields and support >= k and (src not in people or support <= people[src])
                     and all(row[x] == "true" for x in ("person_support_safe", "outside_person_support_safe",
                                                        "outside_record_support_safe")), "Unsupported date or region")
             if binding == "date_column":
@@ -932,10 +1043,13 @@ def _coverage(data, k, sources, fields):
             job = status_rows.get((src, column, dimension))
             expected = "published" if row["partition_complete"] == "true" else "partial_labels_counts_withheld"
             require(job is not None and job["release_status"] == expected, "Conflicting coverage release")
+            key = src, column
+            require(thresholds.setdefault(key, support) == support, "Mixed disclosure thresholds in one partition")
+            # A supported label guarantees at least k records. Only records
+            # are disjoint here. Never sum people across years or regions.
+            minimum[key] += support
             if row["n_rows"]:
-                volumes[src, column] += _count(row["n_rows"])
-                require(thresholds.setdefault((src, column), support) == support,
-                        "Mixed disclosure thresholds in one partition")
+                volumes[key] += _count(row["n_rows"])
                 _safe(support, _count(sources[src]["n_rows"]) - _count(row["n_rows"]))
             if label == "year":
                 require(re.fullmatch("[0-9]{4}", value), "Invalid year evidence")
@@ -958,23 +1072,44 @@ def _coverage(data, k, sources, fields):
                 require(status == "withheld_partition_counts" and row["partition_complete"] == "false"
                         and basis == "person_supported_label_only", "Invalid partition hold")
                 _blank(row, "n_rows pct_rows")
-        for (src, column), count in volumes.items():
+        for key, bound in minimum.items():
+            src, column = key
             total = _count(sources[src]["n_rows"])
+            require(bound <= total, "Unsupported coverage labels")
+            if dimension == "year":
+                year_minimum[key] = bound
+            if key not in volumes:
+                continue
+            count = volumes[key]
             require(count <= total and (dimension != "date_quality" or count == total),
                     "Invalid published coverage volume")
             # v1 screens the full partition, then displays only calendar
             # years or recognised regions. Omitted categories may be large.
-            key = src, column
             _safe(thresholds[key], total - count)
             if dimension == "year":
                 years[key] = count
-            elif dimension == "date_quality" and key in years:
-                # In the verified v1 producer these two complete assessments
-                # share the source, selected date rule and full row denominator.
-                # Candidate-year jobs and label-only displays never enter here.
-                if all(status_rows[src, column, d]["collection_status"] == "complete"
-                       for d in ("year", "date_quality")):
-                    require(years[key] == valid_dates[key], "Inconsistent calendar and quality totals")
+            elif dimension == "date_quality":
+                quality_partitions.add(key)
+
+    # Reconcile the selected v1 rule and stored-row denominator only.
+    # Candidate years, status-only context and other fields cannot supply
+    # a missing assessment. Quality includes non-calendar categories.
+    for src, row in dates.items():
+        column = row["date_column"]
+        if not column:
+            continue
+        key = src, column
+        year = status_rows.get((src, column, "year"), {}).get("release_status")
+        quality_status = status_rows.get((src, column, "date_quality"), {}).get("release_status")
+        if quality_status == "published":
+            require(key in quality_partitions, "Missing published date quality")
+            if year == "published":
+                require(years[key] == valid_dates[key], "Inconsistent calendar and quality totals")
+            require(year_minimum[key] <= valid_dates[key], "Unsupported calendar labels")
+        field = fields[key]
+        if field["availability_privacy_status"] == "screened_counts":
+            require(max(years[key], year_minimum[key], valid_dates[key]) <= _count(field["n_available"]),
+                    "Date coverage exceeds available records")
 
 
 def validate(site: Path, *, vocabulary=None, prior_margins=None) -> dict:

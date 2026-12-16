@@ -12,7 +12,8 @@ import re
 from types import MappingProxyType
 
 from .package import encode, require
-from .validate import SCHEMAS, PAIR_MATCHED, PAIR_UNASSESSED, _json, disclosure_review_required
+from .validate import (SCHEMAS, PAIR_MATCHED, PAIR_UNASSESSED, PAIR_USE, _json,
+                       _pair_permissions, _pairs, disclosure_review_required)
 
 
 # Physical row grain, authority of the row and scope of any quantitative evidence.
@@ -83,6 +84,8 @@ REQUIRED = {
     "collection-outcomes": "source field module state screen denominator basis review unit_decision comparison",
     "aggregate-products": "person_count scope basis terminology local_group unit_status",
     "test-coverage": "record_count person_count terminology_status local_group_status unit_status",
+    "resource-pairs": "left right route_status",
+    "relationship-evidence": "left right route_status permitted_use person_join_authorized",
     "relationship-coverage": "left right status cardinality time_scope study_join_authorised",
     "registry_field_summaries": ("minimum_cell_count kind count_basis collection_status data_status publication_status "
                                  "summary_status unit_status category_counts_json numeric_groups_json"),
@@ -126,7 +129,10 @@ STATES = {
         status="published " + " ".join(sorted(PAIR_UNASSESSED)),
         cardinality="unassessed no_matches " + " ".join(sorted(PAIR_MATCHED)),
         time_scope="all_time_no_clinical_window", study_join_authorised="FALSE"),
-    "relationship-evidence": dict(person_join_authorized="FALSE"),
+    "resource-pairs": dict(route_status=" ".join(sorted(PAIR_USE))),
+    "relationship-evidence": dict(route_status=" ".join(sorted(PAIR_USE)),
+                                  permitted_use=" ".join(sorted(set(PAIR_USE.values()))),
+                                  person_join_authorized="FALSE"),
     "registry_field_summaries": dict(
         kind="categorical numeric", unit_status="unverified", collection_status="complete field_absent",
         publication_status="published withheld_privacy needs_unit_evidence needs_mapping not_applicable",
@@ -180,6 +186,8 @@ def _joins(keys):
         _join("population", "source-populations", "source-evidence", "table_name", unique=True),
         _join("field", "field-evidence", "source-evidence", "source_name"),
         _join("test_owner", "test-coverage", "aggregate-products", "table_name value_column descriptor"),
+        _join("pair_permission", "resource-pairs", "relationship-evidence", "id", unique=True),
+        _join("pair_outcome", "relationship-evidence", "relationship-coverage", "id", unique=True),
         _join("left_resource", "relationship-coverage", "resource-guide", "left"),
         _join("right_resource", "relationship-coverage", "resource-guide", "right"),
         _join("definition", "registry_field_summaries", "registry-definition-review",
@@ -357,6 +365,12 @@ class Lookup:
                 record["state"], "release_unresolved")
         if self._blocked:
             self._rows = MappingProxyType({})
+        else:
+            # A caller cannot turn a changed relationship into trusted
+            # metadata merely by computing a fresh decision digest.
+            _pairs(t, t["rebuild-contract"]["threshold"],
+                   {key: row for (key,), row in self._rows["resource-guide"].items()},
+                   {key: row for (key,), row in self._rows["source-populations"].items()})
 
     @property
     def rows(self):
@@ -378,6 +392,12 @@ class Lookup:
             require(all(key in target for key in resolved), "Unbound catalogue relationship")
             if join["cardinality"] == "one_to_one":
                 require(len(set(resolved)) == len(resolved), "Ambiguous catalogue relationship")
+        # An allowed literal can still be wrong for its specific route.
+        pair_rows = self._rows["resource-pairs"]
+        permissions = self._rows["relationship-evidence"]
+        require(pair_rows.keys() == permissions.keys(), "Unmatched relationship permission")
+        for key, original in pair_rows.items():
+            _pair_permissions(original, permissions[key], self._rows["relationship-coverage"][key])
         self.channels = {}
         for (job_id,), job in self._rows["collection-outcomes"].items():
             if job["module"] == "availability" and job["state"] == "complete" and job["screen"] in {"screened", "partial"}:
@@ -457,6 +477,11 @@ class Lookup:
                       study_join_authorised=False, sum_people=False,
                       unit_authority="none_for_stored_values", date_authority="descriptive_only",
                       states={c: row[c] for c in info["allowed_states"]})
+        if table in {"relationship-evidence", "resource-pairs"}:
+            outcome = self.rows["relationship-coverage"][identity]
+            result["outcome"] = self._reference("relationship-coverage", identity)
+            result["context"] = dict(route_status=row["route_status"], status=outcome["status"],
+                                     cardinality=outcome["cardinality"], study_join_authorised=False)
         if table in {"aggregate-products", "test-coverage"}:
             owner = self._owner(identity) if table == "test-coverage" else identity
             if table == "test-coverage":
@@ -490,7 +515,8 @@ def describe(t, *, decision=None, expected_decision_sha256=None):
                 rules={"namespace": "One verified return. Use exact logical source and column spelling.",
                        "missing": "An empty cell is unavailable. Never coerce it to zero.",
                        "records": "Counts refer to the displayed scope. No population addition or intersection.",
-                       "relationship": "Coverage is directional. No study join is authorised.",
+                       "relationship": "Read the route and outcome together. Permission text alone grants no access. "
+                                       "Coverage is directional. No study join is authorised.",
                        "encoding": "Finite syntax only. A token does not establish a clinical event.",
                        "shares": "Rounded fraction of eligible source records, including for a year.",
                        "numeric": "Parsing does not confirm units or clinical meaning.",

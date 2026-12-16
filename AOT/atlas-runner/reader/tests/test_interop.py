@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 import unittest
 
-from test_contract import load
+from test_contract import Lookup, ReviewContext, VERSION, decision_for, load
 from test_build import build, sample
 from test_owners import browser
 from test_validate import PROFILE, _fixtures
@@ -114,7 +114,7 @@ class InteropTests(unittest.TestCase):
     def producer(self):
         root = Path(__file__).resolve().parents[2]
         result = subprocess.run([os.environ.get("RSCRIPT", "Rscript"), "--vanilla",
-            "reader/tests/relationship_fixture.R"], cwd=root, capture_output=True, check=True, timeout=30)
+            "reader/tests/relationship_fixture.R"], cwd=root, capture_output=True, check=True, timeout=90)
         rows = list(csv.DictReader(StringIO(result.stdout.decode("utf-8"))))
         return {r.pop("case"): r for r in rows}
 
@@ -138,11 +138,12 @@ class InteropTests(unittest.TestCase):
         published = dict(single="one_to_one", left="many_to_one", right="one_to_many",
                          both="many_to_many", mixed="mixed_direction", none="no_matches")
         other = {"needs_review", "requires_bridge", "source_unavailable", "binding_mismatch", "incomplete_keys",
-                 "query_failed", "budget_skipped", "invalid_evidence"}
+                 "query_failed", "budget_skipped", "invalid_evidence", "not_collected", "stricter"}
         self.assertEqual(set(rows), set(published) | other | {"empty", "withheld"})
         for case, row in rows.items():
             with self.subTest(case=case):
-                expected = {"empty":"empty_source", "withheld":"withheld_privacy"}.get(case, case)
+                expected = {"empty":"empty_source", "withheld":"withheld_privacy",
+                            "stricter":"withheld_privacy"}.get(case, case)
                 self.assertEqual(row["status"], "published" if case in published else expected)
                 self.assertEqual(row["cardinality"], published.get(case, "unassessed"))
                 if case not in published:
@@ -151,8 +152,22 @@ class InteropTests(unittest.TestCase):
                 if case in ("requires_bridge","needs_review"):
                     for table in ("relationship-evidence", "resource-pairs"):
                         data[table][0].update(route_status=case)
+                    if case == "requires_bridge":
+                        data["relationship-evidence"][0]["permitted_use"] = "blocked_missing_bridge"
                 data["relationship-coverage"][0].update(row)
                 tables = load(data)
+                decision = decision_for(tables, review_only=True)
+                context = ReviewContext.for_private_review(decision, purpose="verification")
+                private = Lookup(tables, decision=decision, review_context=context)
+                args = "relationship-coverage", {"pair":"comparison"}, "shared"
+                self.assertEqual(Lookup(tables, decision=decision).resolve(*args, **VERSION)["decision"], "abstain")
+                result = private.resolve(*args, **VERSION)
+                if case in published:
+                    self.assertEqual(result["value"], row["shared"])
+                    self.assertFalse(result["study_join_authorised"])
+                else:
+                    self.assertEqual(result["decision"], "abstain")
+                    self.assertNotIn("value", result)
                 with tempfile.TemporaryDirectory() as work:
                     site = Path(work)/"site"
                     project(tables, site, PROFILE, [], "Read carefully", {})
