@@ -13,7 +13,7 @@ from types import MappingProxyType
 
 from .package import encode, require
 from .validate import (SCHEMAS, PAIR_MATCHED, PAIR_UNASSESSED, PAIR_USE, _json,
-                       _pair_permissions, _pairs, _coverage, coverage_availability, coverage_receipts,
+                       _pair_permissions, _pairs, _coverage, coverage_availability, coverage_receipts, recording_bounds,
                        disclosure_review_required)
 
 
@@ -356,7 +356,7 @@ class Lookup:
                          "unit_status", "scope", "metric", "release_status", "definition_status"}},
                 allowed_states=closed)
         record = _checked_decision(t, decision, expected_decision_sha256)
-        self._coverage_links, self._available = {}, {}
+        self._coverage_links, self._available, self._recording = {}, {}, {}
         # A stale decision can only abstain. Never derive new coverage
         # context from rows that no longer belong to that decision.
         if "decision_sha256" in record:
@@ -365,6 +365,7 @@ class Lookup:
                       self._rows["field-evidence"])
             self._coverage_links = coverage_receipts(t)
             self._available = coverage_availability(t)
+            self._recording = recording_bounds(t)
         self.joins = _joins(self.keys)
         self._bind()
         self._rows = MappingProxyType({name: MappingProxyType(rows) for name, rows in self._rows.items()})
@@ -497,6 +498,14 @@ class Lookup:
                       study_join_authorised=False, sum_people=False,
                       unit_authority="none_for_stored_values", date_authority="descriptive_only",
                       states={c: row[c] for c in info["allowed_states"]})
+        if table in {"field-evidence", "registry-definition-review", "registry_field_summaries"}:
+            review = self.rows["registry-definition-review"].get(identity)
+            if review:
+                result["definition"] = self._reference("registry-definition-review", identity)
+                result["document"] = self._reference("registry-definition-sources", (review["source_id"],))
+                result["context"] = dict(definition_status=review["definition_status"],
+                                         stored_evidence_status=review["stored_evidence_status"],
+                                         phase=review["phase"], mapping_authorised=False)
         if table in COVERAGE_TABLES or table == "atlas_coverage_status":
             if table == "atlas_coverage_status":
                 binding = identity
@@ -526,6 +535,8 @@ class Lookup:
             job = self.rows["collection-outcomes"][job_key]
             result["assessment"] = self._reference("collection-outcomes", job_key)
             result["context"] = {c: job[c] for c in ("source", "field", "screen", "module", "denominator", "review")}
+            result["context"]["recording_bound"] = self._recording.get(job_key[0], "not_compared")
+            result["context"]["key_route"] = self.rows["source-populations"][job["source"],]["route"]
             result["population"] = self._reference("source-populations", (job["source"],))
             if table == "aggregate-products" and field["role"] in {"count", "scoped_people"}:
                 result["denominator"] = ("distinct_assessed_people" if job["module"] == "encoding"

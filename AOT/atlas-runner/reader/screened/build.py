@@ -234,7 +234,11 @@ def _editorial(tables, config):
     guides = _list(config.get("guides", []))
     studies = set()
     for guide in guides:
-        _record(guide, {"key", "title", "question", "steps"})
+        _record(guide, {"key", "title", "question", "steps"}, {"answer", "decision"})
+        if {"answer","decision"} & guide.keys():
+            require({"answer","decision"} <= guide.keys(), "Incomplete study decision")
+            for item in ("answer","decision"):
+                _text(guide[item])
         key = _text(guide["key"])
         require(re.fullmatch(r"[a-z0-9-]+", key) and key not in studies, "Invalid study identity")
         studies.add(key)

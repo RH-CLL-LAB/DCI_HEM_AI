@@ -402,6 +402,12 @@ def _registry(data, k, fields, populations, vocabulary):
                 and (key[0] not in populations or total == int(populations[key[0]]["people"]))
                 and (state != "all_missing" or missing == total)
                 and (state != "all_unrecognised" or unrecognised == total), "Registry denominator mismatch")
+        # Match the producer's mutually exclusive completed states. All
+        # conflicting needs a separately supported adapter, never a mixed label.
+        expected = ("published" if valid else "all_missing" if missing == total
+                    else "all_unrecognised" if unrecognised == total
+                    else "all_conflicting" if conflict == total else "no_usable_values")
+        require(expected == state, "Inconsistent registry state")
         codes = set()
         number = 0
         for item in categories:
@@ -604,7 +610,8 @@ def _assessment(data):
         if operation["dimension"] in {"laboratory", "vital"}:
             channels[operation["table_name"], operation["value_column"]].append(operation)
     flags = set()
-    if "unresolved" in coverage_availability(data).values():
+    if "unresolved" in coverage_availability(data).values() or (
+            data.get("field-evidence") and "unresolved" in recording_bounds(data).values()):
         flags.add("uncertain")
     breakdowns = defaultdict(list)
     for row in data["test-coverage"]:
@@ -1090,6 +1097,57 @@ def coverage_availability(data):
     return states
 
 
+def recording_bounds(data):
+    """Match only v1 single-valued result channels and separate calendar rules.
+
+    Bound distinct records, never people. A non-blank result is a subset
+    of field availability even if the result parser trims extra whitespace.
+    A linked subset can never establish equality for the whole field.
+    """
+    fields = _index(data["field-evidence"], "source_name column_name")
+    jobs = _index(data["collection-outcomes"], "id")
+    volumes = Counter()
+    for product in data["aggregate-products"]:
+        key, group = product["id"], product["group_value"]
+        job = jobs[key]
+        module = job["module"]
+        if ((module == "availability" and group == "recorded") or
+                (module in {"candidate_year", "annual"} and re.fullmatch("[0-9]{4}", group))):
+            volumes[key] += _count(product["record_count"])
+    comparisons = {}
+    for key, n in volumes.items():
+        job = jobs[key]
+        field = fields[job["source"], job["field"]]
+        if field["availability_privacy_status"] != "screened_counts":
+            comparisons[key] = "not_released"
+        elif (field["record_scope"] not in {"", "source_rows"} or
+              field["denominator"] != "stored_source_rows_including_repeats" or
+              field["measurement_basis"] != "source_records"):
+            comparisons[key] = "unresolved"
+        else:
+            require(n <= _count(field["n_available"]), "Released records exceed available field rows")
+            comparisons[key] = "linked_subset" if job["denominator"] == "linked_only" else "upper_bound_only"
+    return comparisons
+
+
+def _check_synopses(status_rows, sources, data):
+    # A primary failure never inherits narrative counts from another
+    # dimension. A separate valid quality assessment remains independent.
+    for (name, col, dimension), status in status_rows.items():
+        if status["release_status"] not in {"budget_skipped", "query_failed"}:
+            continue
+        row = sources[name]
+        if dimension in {"year", "region"}:
+            require(not row["years_released" if dimension == "year" else "regions_released"]
+                    and row[dimension + "_evidence"] not in {
+                        "released_years", "labels_only_counts_withheld", "partial_display",
+                        "display_matches_rows", "labels_only", "check_complete_no_usable_bins"},
+                    "Stale coverage summary after unmeasured assessment")
+        if dimension == "date_quality" or (dimension == "year" and
+                (name, col, "date_quality") not in status_rows):
+            require(not row["parse_result"], "Stale parser summary after unmeasured assessment")
+
+
 def _coverage(data, k, sources, fields):
     dates = _index(data["atlas_temporal_coverage"], "table_name")
     require(sources.keys() == dates.keys(), "Incomplete date inventory")
@@ -1123,6 +1181,7 @@ def _coverage(data, k, sources, fields):
                 and (col or release not in {"published", "partial_labels_counts_withheld",
                                            "query_failed", "budget_skipped"}),
                 "Invalid coverage state")
+    _check_synopses(status_rows, sources, data)
     _index(data["atlas_spatial_region_coverage"], "region_code domain")
     for row in data["atlas_spatial_region_coverage"]:
         if row["n_rows"]:
@@ -1298,6 +1357,7 @@ def validate(site: Path, *, vocabulary=None, prior_margins=None) -> dict:
         checks = _checks(data, sources, fields, operations, populations, registry)
         owners = _products(data, k, checks, populations, registry, operations, vocabulary)
         _facets(data, k, owners, vocabulary)
+        recording_bounds(data)
         _pairs(data, k, resources, populations)
         _coverage(data, k, sources, fields)
         coverage_receipts(data)

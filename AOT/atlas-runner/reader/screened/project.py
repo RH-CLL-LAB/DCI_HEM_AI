@@ -84,7 +84,10 @@ def review_rows(t, threshold):
             reason = "Retain the privacy hold. " + reason
         elif simple:
             reason = "Check skip logic, blanks and option coding. " + reason
-        result.append(dict(source=key[0], field=key[1], label=definition["label"], queue=queue,
+        result.append(dict(id=job["id"], source=key[0], field=key[1],
+                           blocker=("resolve_conflict" if conflict else "retain_hold" if row["summary_status"]=="withheld_privacy"
+                                    else "identity_missing" if job["state"]=="field_absent" else "verify_coding"),
+                           label=definition["label"], queue=queue,
                            status=row["summary_status"], decision=definition["definition_status"],
                            tokens=tokens, kind=row["kind"], reason=reason, unrecognised=row["n_unrecognised"],
                            owner="Laboratory custodian" if row["kind"] == "numeric" else "Registry clinician",
@@ -103,7 +106,7 @@ def project(t, site, profile, guides, help_text, synonyms, *, decision=None, exp
 
     def send(key, value):
         require(re.fullmatch("[a-z0-9-]+",key) and key not in sizes, "Bad shard identity")
-        data = ("window.evidencePart(" + encode([build, key, value]) + ");\n").encode("utf-8")
+        data = ("window.evidencePart(" + encode([build + [decision["decision_sha256"]] if decision is not None else build, key, value]) + ");\n").encode("utf-8")
         require(len(data) <= SIZE, "Oversize part " + key + " " + str(len(data)))
         write(site/"parts"/(key + ".js"), data)
         sizes[key] = len(data)

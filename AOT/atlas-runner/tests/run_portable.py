@@ -11,6 +11,8 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 REQUIRED = {
+    "reader/tests/test_navigation.py": 3,
+    "reader/tests/test_consistency.py": 8,
     "reader/tests/test_discovery.py": 4,
     "reader/tests/test_build.py": 9,
     "reader/tests/test_validate.py": 33,

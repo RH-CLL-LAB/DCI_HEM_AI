@@ -1,8 +1,11 @@
 (()=>{
 'use strict';
 const X=window.evidenceIndex, P=X.profile, T=X.totals, main=document.querySelector('main');
+const queries=new Map();
+let referenceOpen=false,referencePending='';
 const locked=X.decision.state!=='approved';
 const restriction='Private review only · '+(X.decision.disclosure_hold?'Disclosure hold':'Release unconfirmed')+' · Do not distribute';
+if(locked)document.querySelector('a[href="#downloads"]').textContent='Evidence inventory';
 if(!locked)document.querySelector('#documents').innerHTML='<a href="reader-manifest.json">Reader manifest</a> · <a href="catalogue.json">Metadata catalogue</a> · ';
 const tabs={find:'Search',sources:'Sources',tests:'Tests & vitals',time:'Time & place',links:'Linkage',checks:'Checks',review:'Registry review',studies:'Studies',help:'Help'};
 const $=q=>document.querySelector(q);
@@ -30,7 +33,7 @@ const getSource=s=>{if(!X.sources.includes(s))throw Error();return s};
 const find=(arr,fn)=>{const item=arr.find(fn);if(!item)throw Error();return item};
 const cache=new Map(), pending=new Map();
 window.evidencePart=([id,key,data])=>{
- if(JSON.stringify(id)!==JSON.stringify(X.identity)||!pending.has(key)||cache.has(key))throw Error('Mismatched reader part');
+ if(JSON.stringify(id)!==JSON.stringify([...X.identity,X.decision.decision_sha256])||!pending.has(key)||cache.has(key))throw Error('Mismatched reader part');
  cache.set(key,data);
 };
 function load(key){
@@ -40,7 +43,9 @@ function load(key){
   const script=document.createElement('script');
   pending.set(key,new Promise((resolve,reject)=>{
    script.src='parts/'+key+'.js';
+   const deadline=setTimeout(()=>{if(pending.has(key)){script.remove();pending.delete(key);reject(Error('Load timeout'))}},15000);
    script.onload=script.onerror=()=>{
+    clearTimeout(deadline);
     script.remove();pending.delete(key);
     if(!cache.has(key))return reject(Error('Unavailable part'));
     resolve(cache.get(key));
@@ -118,7 +123,7 @@ function hintPanel(hint,view,query){
   return chip(label,route,{q:target});
  });
  const type=view==='reference'?'Reference only':'Search guidance';
- return '<section class="search-hint" aria-label="Search guidance">'+tag(type)+'<h2>'+e(hint.title)+'</h2>'+
+ return '<section class="search-hint" aria-live="polite" aria-label="Search guidance">'+tag(type)+'<h2>'+e(hint.title)+'</h2>'+
   small('Your search · '+e(query))+text(e(hint.body))+(controls.length?links(...controls):'')+
   small('Search suggestions cannot establish an observation or a clinical mapping.')+'</section>';
 }
@@ -126,7 +131,9 @@ function directory(entries,filters=[],placeholder='Search this view'){
  return {html:`<div class="toolbar"><label>${e(placeholder)}<input type="search" id="query" autocomplete="off" spellcheck="false" maxlength="160"></label>${filters.map(([k,label,options])=>`<label>${e(label)}<select id="${e(k)}"><option value="">All</option>${options.map(x=>`<option value="${e(x)}">${plain(x)}</option>`).join('')}</select></label>`).join('')}<button id="clear" type="button">Clear</button></div><div id="results"></div>`,
  bind(params,view){
   const search=$('#query'), out=$('#results');
-  search.value=params.get('q')||'';
+  search.value=params.get('q')??queries.get(history.state?.searchId)??(view==='reference'?referencePending:'');
+  referencePending='';
+  const searchId=history.state?.searchId||crypto.randomUUID();
   const controls=filters.map(([key])=>{
    const ctrl=$('#'+key);ctrl.value=params.get(key)||'';
    if(ctrl.selectedIndex<0)throw Error();
@@ -140,7 +147,9 @@ function directory(entries,filters=[],placeholder='Search this view'){
    displayed=search.value;const raw=displayed.trim().toLowerCase();
    const identifier=raw&&identities.has(raw);
    const {words:q,ambiguous}=parseSearch(raw,identifier);
-   const hint=ambiguous?clarify:catalog&&intentFor(q,view,identifier,raw);
+   const scoped=view==='find'&&items.some(r=>r.kind==='Field'&&
+    (r.source.toLowerCase()+' '+r.id===raw||r.source.toLowerCase()+'.'+r.id===raw));
+   const hint=ambiguous?clarify:catalog&&!scoped&&intentFor(q,view,identifier,raw);
    const needles=hint?hint.terms.map(norm):[q], terms=needles.map(matcher);
    const qualifiers=hint?.qualifiers||[];
    const matches=(value,r)=>{
@@ -171,8 +180,11 @@ function directory(entries,filters=[],placeholder='Search this view'){
    }
    if(q)filtered.sort((a,b)=>score(b)-score(a));
    const page=start>=filtered.length||!Number.isSafeInteger(start)||start<0?0:start;
-   selectable=!ambiguous&&(!catalog||(!page&&filtered.length>0&&direct(filtered[0])&&
-    !filtered.slice(1).some(direct)&&(!hint||identifier)));
+   const exact=filtered.filter(x=>x.id===raw);
+   selectable=!!raw&&!ambiguous&&!page&&filtered.length>0&&
+    (catalog?direct(filtered[0])&&!filtered.slice(1).some(direct)&&(!hint||identifier)&&
+       !filtered.some(x=>x.kind==='Absent identity'&&(x.id===raw||x.exact===q))
+     :identifier&&exact.length===1&&filtered[0]===exact[0]);
    function result(x){
     const html=x.html();
     if(!catalog||!q)return html;
@@ -183,10 +195,11 @@ function directory(entries,filters=[],placeholder='Search this view'){
    }
    const update=new URLSearchParams();
    for(const [key,c] of controls)if(c.value)update.set(key,c.value);
-   if(search.value)update.set('q',search.value);
+   queries.set(searchId,search.value);
+   if(queries.size>64)queries.delete(queries.keys().next().value);
    if(view==='reference')update.set('full','1');
    if(page)update.set('start',page);
-   history.replaceState(history.state,'','#'+view+(update.size?'?'+update:''));
+   history.replaceState({...history.state,searchId},'','#'+view+(update.size?'?'+update:''));
    out.innerHTML=hintPanel(hint,view,search.value)+`<div class="pager"><span role="status">${num(filtered.length)} matches${filtered.length?` · ${page+1}–${Math.min(filtered.length,page+20)}`:''}</span><div><button id="previous" ${page?'':'disabled'}>Previous</button> <button id="next" ${page+20<filtered.length?'':'disabled'}>Next</button></div></div>`+(hint&&!filtered.length?small('No direct matches in this selection. Review the guidance above.'):list(filtered.slice(page,page+20).map(result)));
    $('#previous').onclick=()=>display(page-20,true);$('#next').onclick=()=>display(page+20,true);
    if(move)search.focus();
@@ -217,7 +230,7 @@ function population(r){
 }
 function sourceRows(data){
  return data.rows.map(s=>({terms:[s.source_name,s.resource_label,s.domain,s.role,s.source_status,s.alias_of,s.row_grain].join(' '),exact:s.source_name,domain:s.domain,status:s.source_status,kind:'Source',source:s.source_name,
- html:()=>row(sourceLink(s.source_name),e(s.resource_label||s.role)+' · '+e(s.row_grain),tag(s.source_status))}));
+ html:()=>row(sourceLink(s.source_name),e(s.resource_label||s.role)+' · '+e(s.row_grain)+(s.alias_of?' · Alias of '+e(s.alias_of)+' · Exclude duplicate inventory':''),tag(s.source_status))}));
 }
 async function sources(){
  const data=await load('sources');
@@ -233,7 +246,7 @@ async function resources(params){
  if(!id)return withDirectory(head('Resources','Canonical directory')+links(chip('All logical entries','sources')), directory(d.resources.map(r=>({terms:Object.values(r).join(' '),exact:r.id,domain:r.domain,html:()=>row(a(r.label,'resources',{id:r.id}),e(r.sources),tag(r.domain))})),[['domain','Domain',unique(d.resources,'domain')]]));
  const r=find(d.resources,x=>x.id===id), pairs=(await load('links')).rows.filter(x=>[x.left,x.right].includes(id));
  return head('Canonical resource',r.label,r.row_grain)+links(...r.sources.split(' | ').map(s=>chip(getSource(s),'source',{source:s})))+
- panel('Record context',facts([['Role',e(r.role)],['Derivation',e(r.derivation)],['Time anchor',e(r.time_anchor)],['Directory provenance',e(r.evidence)]])+cite('resource-guide',id))+
+ note('Sources can overlap. An alias, common label or shared person does not establish an approved study relationship.')+panel('Record context',facts([['Role',e(r.role)],['Derivation',e(r.derivation)],['Time anchor',e(r.time_anchor)],['Directory provenance',e(r.evidence)]])+cite('resource-guide',id))+
  panel('Relationship requirements',pairs.length?list(pairs.map(pairRow)):small('No measured or proposed pair is listed here.'))+links(chip('All resources','resources'));
 }
 async function source(params){
@@ -252,21 +265,22 @@ function testItems(index,jobs){
   const owners=ids.map((id,i)=>{
    const {source,field}=jobs[id], local=X.testClasses[classes[i]], metric=X.testMetrics[metrics[i]];
    if(!source||!field||!local||metric===undefined)throw Error();
-   return {source,field,local,metric,kind:'Measurement',
+   return {id,source,field,local,metric,kind:'Measurement',
     terms:norm([code,label,system,da,P.aliases[code],source,field].join(' '))};
   });
   return {owners,exact:code,heading:label,boost:10,html:selected=>{
    const {source,field,metric}=selected[0];
-   const args=selected.length===1||selected.length<owners.length?{code,source,field,...(metric?{metric}:{})}:{code};
+   const args=selected.length===1?{code,source,field,...(metric?{metric}:{})}:
+    selected.length<owners.length?{code,owners:JSON.stringify(selected.map(x=>x.id).sort((a,b)=>a-b))}:{code};
    const lines=selected.map(x=>e(x.source+' · '+x.field)+' '+tag(x.metric||'Availability')).join('<br>');
-   return row(a(label,'test',args),e([code,system].filter(Boolean).join(' · '))+'<br>'+lines);
+   return row(a(label,'test',args),e([code,system].filter(Boolean).join(' · '))+'<br>'+lines+(system?small('System from reference terminology. Confirm specimen and unit in each source.'):'')+(P.aliases[code]?small('Search aid · '+e(P.aliases[code])):''));
   }};
  });
 }
 async function search(params){
  const rows=await all(X.fields), data=await load('source-list'), jobs=await load('job-list');
  const items=rows.map(([i,col,title,terms,status])=>({source:X.sources[i],kind:'Field',exact:col,heading:title,terms:[X.sources[i],col,title,terms].join(' '),boost:status==='published'?20:0,
- html:()=>row(fieldLink(X.sources[i],col,title||col),e(X.sources[i]+'.'+col)+' · '+e(terms||'Exact field'),tag(status||'Field'))}));
+ html:()=>row(fieldLink(X.sources[i],col,title||col),e(X.sources[i]+'.'+col)+' · '+e(terms?'Topic, phase or reviewed search terms · '+terms:'Exact field'),tag(status||'Field'))}));
  const other=jobs.filter(j=>j.state==='field_absent').map(j=>({exact:j.field,source:j.source,kind:'Absent identity',boost:-150,terms:j.source+' '+j.field,
  html:()=>row(a(j.field,'check',{id:j.id}),e(j.source)+' · No field profile. Never substitute by name.',tag(j.state))}));
  const records=sourceRows({rows:data}).concat(items,testItems(await all(X.tests),jobs),other);
@@ -275,14 +289,17 @@ async function search(params){
  directory(records,[['kind','Look in',['Field','Measurement','Source','Absent identity']],sourceMenu],'Search terms and exact names'));
 }
 
-function groupsTable(rows,kind){
+function groupsTable(rows,kind,eligible){
  if(!rows.length)return small('No group rows released. Check the assessment status.');
  if(kind==='encoding')return table(['Recorded class','Registry people'],rows.map(r=>[e(r.group_value),num(r.person_count)]))+note('Encoding only. Missing does not mean no. These classes do not establish clinical events.');
  function share(r){
   if(!r.share_of_eligible)return 'Unavailable';
   const percent=Number(r.share_of_eligible)*100, shown=Number(percent.toFixed(4));
   if(shown===0&&Number(r.record_count)>0)return 'Positive, below display precision';
-  if(shown===100&&percent<100)return 'Below 100%, difference below display precision';
+  if(shown===100){
+   if(!eligible||!r.record_count)return 'Rounded share · completeness unknown';
+   if(String(r.record_count)!==String(eligible))return 'Below 100%, difference below display precision';
+  }
   return shown+'%';
  }
  return table(['Group','Records','People','People with repeats','Eligible source records (%)'],rows.map(r=>[plain(r.group_value),num(r.record_count),num(r.person_count),num(r.repeated),share(r)]))+
@@ -323,7 +340,7 @@ async function check(params){
  cite('collection-outcomes',j.id))+
  (caption?note(caption):'')+(P.sourceNotes[s]?small(e(P.sourceNotes[s])):'')+
  (j.module==='availability'?panel('Descriptor evidence',text(descriptorMessage[j.screen]||'Check the release decision before interpreting this assessment.')+other):
- panel('Released groups',groupsTable(items,j.module)+(items.length?cite('aggregate-products',j.id+' / all / group shown'):'')+small('A code shape or numeric spelling does not validate meaning, timing or units.')))+
+ panel('Released groups',groupsTable(items,j.module,(await load('population'))[s]?.eligible)+(items.length?cite('aggregate-products',j.id+' / all / group shown'):'')+small('A code shape or numeric spelling does not validate meaning, timing or units.')))+
  (j.module==='encoding'?'':population((await load('population'))[s]));
 }
 async function tests(){
@@ -341,6 +358,15 @@ async function tests(){
 }
 async function reference(params){
  const intro=head('Terminology','Reference dictionary','These are reference definitions only. Search by name, code, system or unit. Open a released descriptor separately to check use.')+links(chip('Released descriptors','tests'));
+ if(X.decision.disclosure_hold&&!referenceOpen){
+  // Loading all definitions always requires an explicit action on this page.
+  referencePending=params.get('q')||'';
+  history.replaceState(history.state,'','#reference');
+  return {html:intro+panel('Full reference search',text(num(T.references)+' entries · opens the complete local index on request.')+
+   '<button type="button" id="open-reference">Load reference index</button>'),bind(){
+    $('#open-reference').onclick=()=>{referenceOpen=true;history.replaceState(history.state,'','#reference?full=1');render()};
+  }};
+ }
  if(!params.has('q')&&!params.has('start')&&!params.has('full'))return intro+panel('Full reference search',text(num(T.references)+' entries · opens the complete local index on request.')+chip('Load reference index','reference',{full:'1'}));
  const refs=await all(X.references), released=new Set((await load('locator')).map(r=>r[0]));
  return withDirectory(intro,directory(refs.map(([code,label,system,unit,da])=>({heading:label,terms:[code,label,system,unit,da].join(' '),exact:code,html:()=>row(e(code)+' · '+e(label),e([da,system,unit].filter(Boolean).join(' · '))+' · Reference only',released.has(code)?chip('Released evidence','test',{code}):tag('No released descriptor'))})),[],'Search reference definitions'));
@@ -353,7 +379,11 @@ async function test(params){
  const selected=params.has('source')||params.has('field')||params.has('metric');
  const target=selected?find(allOwners,([id,rows,facets])=>jobs[id].source===params.get('source')&&
   jobs[id].field===params.get('field')&&(!params.has('metric')||facets[0]?.metric===params.get('metric'))):null;
- const owners=selected?[target,...allOwners.filter(x=>x!==target)]:allOwners;
+ const subset=params.has('owners')?JSON.parse(params.get('owners')):null;
+ if(params.has('owners')&&(selected||!Array.isArray(subset)||subset.length<2||subset.length>=allOwners.length||
+   new Set(subset).size!==subset.length||!subset.every(i=>Number.isSafeInteger(i)&&allOwners.some(([n])=>n===i))))throw Error();
+ const chosen=new Set(target?[target[0]]:subset||[]);
+ const owners=[...allOwners].sort(([x],[y])=>Number(chosen.has(y))-Number(chosen.has(x)));
  const seen=new Set(), order=['availability','recorded','numeric','parsed','decimal_comma_candidate','qualified','qualitative','invalid','missing'];
  let html=head(ref?'Laboratory test':'Vital descriptor',P.labels[code]||ref?.label||code,code)+links(chip('All measurements','tests'),chip('Source comparisons','checks',{module:'availability'}));
  let comparison='';
@@ -373,18 +403,18 @@ async function test(params){
   if(!available||available.descriptor!==code||available.id!==j.id)throw Error();
   seen.add(s);
   const scope=pop[s];
-  const role=target?(id===target[0]?'selected':'comparison'):'source';
-  const body=(target?small(role==='selected'?'Selected result':'Other source for comparison'):'')+
+  const role=chosen.size?(chosen.has(id)?'selected':'comparison'):'source';
+  const body=(chosen.size?small(role==='selected'?'Selected result':'Other source for comparison'):'')+
   tag(j.screen)+' '+tag(scope.denominator)+' '+tag(available.local_group)+metrics(['Descriptor records',available.record_count],['Distinct people',available.person_count],['People with repeats',available.repeated])+
   (numeric?text('Numeric syntax · '+num(numeric.record_count)+' records in '+num(numeric.person_count)+' people.'):note('No numeric result count released. Descriptor availability alone cannot establish numeric coverage.'))+
   small(e(P.sourceNotes[s]))+
-  groupsTable(rows.slice().sort((x,y)=>order.indexOf(x.group_value)-order.indexOf(y.group_value)),j.module)+
+  groupsTable(rows.slice().sort((x,y)=>order.indexOf(x.group_value)-order.indexOf(y.group_value)),j.module,scope.eligible)+
   small('Eligible source denominator · '+num(scope.eligible)+' records. Unlisted classes are unknown. Decimal-comma candidates remain separate.')+
-  cite('aggregate-products',j.id+' / '+code+' / group shown')+
+  cite('aggregate-products',[s,j.field,j.id,code,...rows.map(r=>r.scope+' / '+r.group_value)].join(' / '))+
   (facets.length?'<h3>Independent breakdown · '+plain(facets[0].metric)+'</h3>'+
    table(['Group','Records','People','Specimen','Result type','Observed unit','Test name'],facets.map(r=>[plain(r.group_value),num(r.record_count),num(r.person_count),plain(r.specimen),plain(r.result_type),e(r.observed_unit)+' · '+plain(r.unit_status),plain(r.test_name)]))+
    small((facets[0].metric==='scope'?'Observed categories may be unknown. They do not verify a specimen or stored unit. ':facets[0].metric==='year'?'People can repeat across years. ':'Frequency describes records per person. ')+'Do not combine these margins with result classes or infer intersections.')+
-   cite('test-coverage',[s,j.field,code,facets[0].metric,'scope and group shown'].join(' / ')):small('No independent breakdown released for this descriptor.'))+
+   cite('test-coverage',[s,j.field,code,facets[0].metric,...facets.map(r=>[r.group_value,r.specimen,r.result_type,r.observed_unit,r.test_name].join(' / '))].join(' / ')):small('No independent breakdown released for this descriptor.'))+
   links(chip('Open '+j.field,'field',{source:s,field:j.field}),chip('Assessment','check',{id:j.id}),chip('Source population','source',{source:s}));
   html+='<section class="panel" data-owner="'+role+'" data-code="'+e(code)+'" data-source="'+e(s)+'" data-field="'+e(j.field)+'" data-metric="'+e(facets[0]?.metric)+'"><h2>'+e(s+' · '+j.field)+'</h2>'+body+'</section>';
  }
@@ -409,9 +439,9 @@ async function field(params){
   const ix=jobs.findIndex(x=>x.source===s&&x.field===name&&x.module==='encoding');
   if(ix>=0&&jobs[ix].screen==='screened')html+=panel('Supplementary encoding',groupsTable(await load('group-'+ix),'encoding')+cite('aggregate-products',jobs[ix].id+' / all / class shown'));
   const documentRef=(await load('definitions')).find(x=>x.id===d.source_id);
-  html+=panel('Documentary review',tag(w.queue)+' '+tag(d.definition_status)+text(e(d.definition))+facts([['Form phase',e(d.phase)],['Locator',e(d.locator)],['Revision',e(documentRef?.revision)],['Form codes',e(d.form_codes||'Unavailable')],['Stored evidence',plain(d.stored_evidence_status)],['Disposition',e(w.disposition)]])+note(e(w.reason))+cite('registry-definition-review',s+' / '+name));
+  html+=panel('Documentary review',tag(w.queue)+' '+tag(d.definition_status)+text(e(d.definition))+facts([['Form phase',e(d.phase)],['Locator',e(d.locator)],['Revision',e(documentRef?.revision)],['Form codes',e(d.form_codes||'Unavailable')],['Form unit',e(d.form_unit||'Unavailable')],['Decision owner',e(w.owner)],['Interpretation',plain(w.blocker)],['Stored evidence',plain(d.stored_evidence_status)],['Disposition',e(w.disposition)]])+note(e(w.reason)+' A form or reference unit cannot verify stored values or authorise conversion.')+cite('registry-definition-review',s+' / '+name));
  }
- for(const j of own.filter(x=>x.module==='bmi'))html+=panel('Direct field · result syntax',groupsTable(await load('group-'+jobs.indexOf(j)),j.module)+note('These results belong to the direct field only. Keep flowsheet measurements separate.'));
+ for(const j of own.filter(x=>x.module==='bmi'))html+=panel('Direct field · result syntax',groupsTable(await load('group-'+jobs.indexOf(j)),j.module,(await load('population'))[s]?.eligible)+note('These results belong to the direct field only. Keep flowsheet measurements separate.'));
  if(own.length)html+=panel('Related checks',list(own.map(checkRow))+(own.some(x=>x.module==='availability'&&['screened','partial'].includes(x.screen))?links(chip('Inspect descriptors','tests',{source:s,field:name})):''));
  return html+panel('Meaning and limitations',facts([['Field type',e(f.column_type)],['Definition',plain(f.definition_status)],['Confidence',plain(f.confidence)],['Code family',plain(f.coding_system)],['Reference unit',e(f.reference_unit||'Unavailable')],['Stored unit',plain(f.stored_unit_status)],['Concept index',plain(f.concept_status)],['Sensitivity',f.is_sensitive==='TRUE'?'Protected metadata only':'Screened metadata'],['Time scope',plain(f.time_scope)],['Date meaning',e(f.date_meaning)],['Provenance',e(f.provenance)]])+note(e(f.barriers))+
  (P.dictionary?`<a href="${e(P.dictionary+href('field',{source:s,field:name}))}">Original field evidence</a>`:''));
@@ -423,7 +453,7 @@ async function review(){
  small('First review covers Y or Y/N plus missing with at least '+num(P.threshold)+' unrecognised people. A conflict takes precedence over a simple-looking code.')+
  links(chip('First review','review',{queue:'First review'}),chip('Conflicts','review',{decision:'conflicting_documentation'}),chip('Absent fields','review',{status:'field_absent'})),
  directory(rows.map(r=>({...r,terms:[r.source,r.field,r.label,r.reason,...r.tokens].join(' '),exact:r.field,
- html:()=>row(r.status==='field_absent'?a(r.field,'checks',{source:r.source,state:'field_absent',q:r.field}):fieldLink(r.source,r.field,r.label),e(r.source+'.'+r.field)+' · '+plain(r.status)+' · '+e(r.owner)+small(e(r.tokens.join(' · ')))+small(e(r.reason)),tag(r.queue)+' '+tag(r.decision))})),
+ html:()=>row(r.status==='field_absent'?a(r.field,'check',{id:r.id}):fieldLink(r.source,r.field,r.label),e(r.source+'.'+r.field)+' · '+plain(r.status)+' · '+e(r.owner)+small(e(r.tokens.join(' · ')))+small(e(r.reason)),tag(r.queue)+' '+tag(r.decision)+' '+tag(r.blocker))})),
  [['queue','Review order',unique(rows,'queue')],['source','Registry',unique(rows,'source')],['status','Outcome',unique(rows,'status')],['decision','Definition',unique(rows,'decision')],['kind','Type',unique(rows,'kind')]]));
 }
 
@@ -474,7 +504,7 @@ async function time(params){
   tag(job.state)+' '+tag(job.screen)+' '+tag(job.denominator)+text(e(job.field))+
   (years.length?text('<b>'+num(dated)+' records</b> across the released year groups. This counts records with a year, not distinct people.'):'')+
   (candidate?note('Year only. Day and month order and event timing remain unresolved. The primary parser result is unchanged.'):small('Missing year is a separate state. Repeated people can appear in more than one year.'))+
-  (values.length?yearChart(values,years)+groupsTable(values,job.module)+cite('aggregate-products',job.id+' / all / year or state shown'):small('No released year groups. Never infer zero observations.'))+cite('collection-outcomes',job.id)+a('Check assessment','check',{id:job.id}));
+  (values.length?yearChart(values,years)+groupsTable(values,job.module,data.populations[name]?.eligible)+cite('aggregate-products',job.id+' / all / year or state shown'):small('No released year groups. Never infer zero observations.'))+cite('collection-outcomes',job.id)+a('Check assessment','check',{id:job.id}));
  }
  const unavailable={query_failed:'The primary year query failed.',budget_skipped:'The query budget prevented the primary year assessment.'};
  const reason=unavailable[layers[0].status];
@@ -485,9 +515,10 @@ async function time(params){
  (older.length?table(['Year label','Records','Release'],older.map(r=>[e(r.year),num(r.n_rows),plain(r.count_privacy_status)]))+cite('atlas_temporal_coverage_years',name+' / '+s.date_column+' / year'):text(primaryReason))+
  detail('Date quality and selection',table(['Field','State','Records'],d.atlas_date_quality_counts.map(r=>[e(r.date_column),plain(r.quality_state),num(r.n_rows)]))+table(['Dimension','Field','Collection','Release'],d.atlas_coverage_status.map(r=>[plain(r.dimension),e(r.column_name),plain(r.collection_status),plain(r.release_status)]))+cite('atlas_date_quality_counts',name+' / '+s.date_column)+cite('atlas_coverage_status',name+' / column and dimension')));
  const remit=(await load('regions')).filter(r=>r.domain===s.domain);
- return html+panel('Regional evidence',tag(s.region_evidence)+text(e(s.regions_released||'No regional counts established here.'))+
+ return html+panel('Regional evidence',tag(s.region_evidence)+text(e(regions.length&&s.regions_released||'No regional counts established here.'))+
+  list(d.atlas_coverage_status.filter(r=>r.dimension==='region').map(r=>row(e(r.column_name),plain(r.collection_status)+' · '+plain(r.release_status),cite('atlas_coverage_status',[name,'region',r.column_name].join(' / ')))))+
  note('Region role unverified. Residence, treatment location and reporting authority can differ. Keep region totals separate from years.')+
- table(['Released label','Records','Basis'],regions.map(r=>[e(r.region_name),num(r.n_rows),plain(r.count_basis)]))+
+ table(['Region field','Released label','Records','Basis'],regions.map(r=>[e(r.region_column),e(r.region_name),num(r.n_rows),plain(r.count_basis)]))+
  (regions.length?cite('atlas_spatial_region_counts',name+' / region field and code'):'')+
  (remit.length?detail('Domain context only',table(['Region','Domain status','Expected remit'],remit.map(r=>[e(r.region_name),plain(r.coverage_status),plain(r.expected_remit)]))+cite('atlas_spatial_region_coverage',s.domain+' / region code')):''))+
  population(data.populations[name]);
@@ -542,6 +573,21 @@ async function relationships(params){
  (prior?panel('Documented basis',text(e(prior.basis))+text(e(prior.scope))+cite('relationship-evidence',prior.id)):'')+
  panel('Other requirements',list(data.rows.filter(x=>x!==pair).map(pairRow)));
 }
+function practice(){
+ return head('Training only','Fictional practice','All names and figures in this exercise are invented. No study records are loaded.')+
+  panel('Can I compare responses by stage?',text('In the fictional Orchard registry, one form is one record. People can return for another visit.')+
+   table(['Evidence key','Population','What was released'],[
+    ['A · Orchard.Stage','120 forms','100 recorded forms'],
+    ['B · Orchard.Stage','80 registry people','60 recognised stages'],
+    ['C · Orchard.Response','Registry people','Withheld'],
+    ['D · Orchard.Visit','Primary years','Query failed'],
+    ['E · Orchard.Visit','Candidate years','Year labels only']
+   ])+text('Which denominator describes stage categories? Could you calculate a response rate?')+
+   detail('Reveal worked answer',text('B supports a description among 60 people with recognised stage. A measures forms. C supplies no response count and no joint population. D and E cannot order the visits.')+
+    note('Stop before estimating a rate. Ask the registry clinician to verify the form, treatment eligibility and response window.')))+
+  panel('Five useful terms',facts([['Grain','What one row represents.'],['Denominator','The population a count or share refers to.'],['Withheld','Evidence is restricted. Never infer a hidden value.'],['Unavailable','The check cannot supply the answer.'],['Overlap','People represented on both sides. A study join still needs approval.']]))+
+  links(chip('Fictional practice','practice'),chip('First visit','help',{page:'onboarding'}),chip('Worked studies','studies'));
+}
 function studyRoute(l){
  if(l.pair)return href('links',{pair:l.pair});
  if(l.descriptor)return href('test',{code:l.descriptor});
@@ -550,7 +596,7 @@ function studyRoute(l){
 async function studies(params){
  const guides=await load('guides'),key=params.get('study');
  if(!key)return head('Study design','Worked studies','Use the evidence to plan a study and identify where further decisions are needed. No linked cohort or clinical effect has been estimated.')+
- list(guides.map((g,i)=>row(a(g.title,'studies',{study:g.key}),e(g.question),tag('Study '+(i+1)))))+links(chip('First visit','help',{page:'onboarding'}),chip('Check relationships','links'));
+ list(guides.map((g,i)=>row(a(g.title,'studies',{study:g.key}),e(g.question),tag('Study '+(i+1)))))+(locked?note(restriction+'. Use clinical terms only. Keep all evidence on this screen. No copying, saving, printing or sharing.'):'')+links(chip('Fictional practice','practice'),chip('First visit','help',{page:'onboarding'}),chip('Check relationships','links'));
  const g=find(guides,r=>r.key===key),done=params.get('done')||'';
  const sources=await load('sources'), jobs=await load('jobs');
  const namedSources=unique(g.steps.flatMap(step=>step.links),'source');
@@ -561,20 +607,34 @@ async function studies(params){
  const timeNote=timing.length?['','Year evidence for explicitly named sources. Clinical timing remains unverified.',
   ...timing.flatMap(({s,layers,source})=>[source+' · '+(s.date_column||'No date selected')+' · explore.html'+href('time',{source}),
    ...layers.map(layer=>layer.label+' · '+layer.message)])]:[];
- const html=head('Worked study',g.title,g.question)+note('These are protocol proposals. Marking a step records your progress only. Clinical meaning and linkage permissions stay unchanged.')+
+ function stepEvidence(step){
+  const entries=step.links.filter(l=>l.source).map(l=>{
+   const src=find(sources.rows,x=>x.source_name===l.source),pop=sources.populations[l.source];
+   const assessments=jobs.filter(j=>j.source===l.source&&j.field===l.field);
+   return [l.field?fieldLink(l.source,l.field,l.source+'.'+l.field):sourceLink(l.source),
+    e(src.row_grain||'Confirm row meaning')+' · Source records '+num(src.n_rows),
+    pop?plain(pop.denominator)+' · '+num(pop.eligible)+' eligible records · '+num(pop.people)+' people':'Population unavailable',
+    assessments.map(j=>a(j.module,'check',{id:j.id})+' '+tag(j.state)+' '+tag(j.screen)+' '+plain(j.review)).join('<br>')||
+     (l.field?'Check field evidence':'Source context only')];
+  });
+  return table(['Exact evidence','Grain','Source population only','Assessment and release'],entries);
+ }
+ const absent=jobs.filter(j=>j.state==='field_absent'&&namedSources.includes(j.source));
+ const html=head('Worked study',g.title,g.question)+(g.answer?panel('What the evidence supports',text(e(g.answer))+note(e(g.decision))):'')+
+ (absent.length?detail('Absent identities in these sources · never substitute',list(absent.map(checkRow))):'')+note('These are protocol proposals. Marking a step records your progress only. Clinical meaning and linkage permissions stay unchanged.')+
  g.steps.map((s,i)=>panel((i+1)+' · '+s.heading,text(e(s.body))+links(...s.links.map(l=>`<a class="chip" href="${e(studyRoute(l))}">${e(l.label)}</a>`))+
- (s.citations.length?detail('Evidence trail',s.citations.map(c=>small(e(c))).join('')):'')+
+ stepEvidence(s)+(s.citations.length?detail('Evidence trail',s.citations.map(c=>small(e(c))).join('')):'')+
  `<label class="check"><input type="checkbox" ${done[i]==='1'?'checked':''}> Reviewed this step</label>`)).join('')+
  (timing.length?detail('Year evidence for explicitly named sources',timing.map(({s,layers,source})=>a(source,'time',{source})+timeSummary(s,layers)).join('')):'')+
  panel('Feasibility note',text(locked?'Review on screen only. Copy, save and print are restricted.': 'Keep this note local. Use Copy only with a private clipboard and sync disabled. The relative link reopens these steps on this version of the atlas.')+
- `<textarea rows="9" readonly id="note" aria-label="Feasibility note"></textarea><div class="links">${locked?'':'<button id="copy">Copy note</button><button id="save">Save note</button>'}<a id="resume">Reopen checklist</a></div><p id="message" role="status"></p>`)+links(chip('All studies','studies'),chip('Worksheet and help','help'));
+ `<textarea rows="9" readonly id="note" aria-label="Feasibility note"></textarea><div class="links">${locked?'':'<button id="copy">Copy note</button><button id="save">Save note</button>'}<a id="resume">Reopen checklist</a></div><p id="message" role="status"></p>`)+links(chip('All studies','studies'),chip('Review guidance','help'));
  return {html,bind(){
   const checks=Array.from(main.querySelectorAll('input[type=checkbox]'));
   function update(){
    const bits=checks.map(c=>c.checked?'1':'0').join(''),route=href('studies',{study:key,done:bits});
    history.replaceState(history.state,'',route);
    $('#resume').href='explore.html'+route;
-   $('#note').value=[...(locked?[restriction,'For local evidence review · '+X.decision.decision_sha256]:[]),g.title,g.question,'Local study proposal only. No person join authorised.',X.identity.join(' / '),'explore.html'+route,...g.steps.map((s,i)=>['',checks[i].checked?'[Reviewed]':'[Open]',s.heading,s.body,...s.citations,...s.links.map(l=>l.label+' · explore.html'+studyRoute(l))].join('\n')),...timeNote].join('\n');
+   $('#note').value=[...(locked?[restriction,'For local evidence review · '+X.decision.decision_sha256]:[]),g.title,g.question,...(g.answer?[g.answer,g.decision]:[]),'Local study proposal only. No person join authorised.',X.identity.join(' / '),'explore.html'+route,...g.steps.map((s,i)=>['',checks[i].checked?'[Reviewed]':'[Open]',s.heading,s.body,...s.citations,...s.links.map(l=>l.label+' · explore.html'+studyRoute(l))].join('\n')),...timeNote].join('\n');
    $('#message').textContent=checks.filter(c=>c.checked).length+' of '+checks.length+' reviewed. Evidence gaps remain.';
   }
   checks.forEach(c=>c.onchange=update);update();
@@ -588,7 +648,7 @@ async function studies(params){
 }
 async function help(params){
  const files=await load('help'), page=params.get('page')==='onboarding'?'onboarding':'manual';
- const html=head('Using this atlas','Help and onboarding')+links(chip('First visit','help',{page:'onboarding'}),chip('Reader manual','help',{page:'manual'}),chip('Try a study','studies'),chip(locked?'Evidence inventory':'Download evidence','downloads'))+
+ const html=head('Using this atlas','Help and onboarding')+(locked?note(restriction+'. Use clinical terms only. Keep all evidence on this screen. No copying, saving, printing or sharing.'):'')+links(chip('Fictional practice','practice'),chip('First visit','help',{page:'onboarding'}),chip('Reader manual','help',{page:'manual'}),chip('Try a study','studies'),chip(locked?'Evidence inventory':'Download evidence','downloads'))+
  `<label>Find a section<input type="search" id="manual-filter" autocomplete="off"></label><article id="manual" class="panel"></article>`+(locked?'':`<a download href="${page}.txt">Save plain text</a>`);
  return {html,bind(){
   const display=()=>{const q=norm($('#manual-filter').value);$('#manual').innerHTML=files[page].split(/\n\s*\n/).filter(t=>norm(t).includes(q)).map(t=>'<pre>'+e(t)+'</pre>').join('')||'No matching section.'};
@@ -597,18 +657,23 @@ async function help(params){
 }
 function downloads(){
  const k=X.contract;
- return head('Screened evidence','Downloads',locked?'Files remain in the private source archive. Review the evidence here. No downloads are available.':'Keep these files local. Always use exact identities from the same run and build. Blank cells are unavailable.')+
+ return head('Screened evidence',locked?'Evidence inventory':'Downloads',locked?'Files remain in the private source archive. Review the evidence here. No downloads are available.':'Keep these files local. Always use exact identities from the same run and build. Blank cells are unavailable.')+
  list(X.downloads.map(([file,title,desc,view])=>row(locked?`<strong data-held-file="downloads/${file}">${e(title)}</strong>`:`<a download href="downloads/${file}">${e(title)}</a>`,e(file)+' · '+e(desc),chip('Explore',view))))+
  panel('Release provenance',facts([['Contract',e(k.version)],['Collection',plain(X.outcomes.collection)],['Interpretation',plain(X.outcomes.interpretation)],['Original website',plain(X.outcomes.website)],['Internal packaging','Sign-off unknown'],['Minimum cell size',num(k.threshold)],['Numeric band minimum',num(k.numeric_people)]])+
  text(e(k.scope))+text(e(k.interpretation))+note('Minimum thresholds alone cannot authorise release. Do not reconstruct hidden values.')+
  detail('Collection digests',small('Software · '+e(k.collection.software_sha256))+small('Configuration · '+e(k.collection.configuration_sha256))))+
  (P.dictionary?`<a href="${e(P.dictionary)}#data">${locked?'Original evidence inventory':'Original evidence downloads'}</a>`:'');
 }
-const pages={find:search,sources,resources,source,field,time,checks,check,review,tests,test,reference,links:relationships,studies,help,downloads};
+async function missing(params){
+ const matches=(await load('jobs')).filter(j=>j.source===params.get('source')&&j.field===params.get('field')&&j.state==='field_absent');
+ if(matches.length!==1)throw Error();
+ return check(new URLSearchParams({id:matches[0].id}));
+}
+const pages={practice,missing,find:search,sources,resources,source,field,time,checks,check,review,tests,test,reference,links:relationships,studies,help,downloads};
 const navMap={resources:'sources',source:'sources',check:'checks',test:'tests',reference:'tests',field:'find'};
 let epoch=0;
 async function render(){
- if(location.hash==='#content'){main.focus();return}
+ if(location.hash==='#content')history.replaceState(null,'','#find');
  const [key,query='']=location.hash.slice(1).split('?'),view=key||'find',params=new URLSearchParams(query),generation=++epoch;
  main.removeAttribute('data-ready');main.innerHTML='<p role="status">Reading local evidence…</p>';
  for(const item of document.querySelectorAll('nav a')){
@@ -623,7 +688,7 @@ async function render(){
   main.dataset.ready=view;
  }catch{
   if(generation!==epoch)return;
-  main.innerHTML=head('Unavailable','Evidence could not be matched','Check the exact source, field and build. Keep all reader files together.')+a('Search the directory','find');
+  main.innerHTML='<p role="alert">Check the local evidence files or try again.</p>'+head('Unavailable','Evidence could not be matched','Check the exact source, field and build. Keep all reader files together.')+a('Search the directory','find');
   main.dataset.ready='error';
  }
  document.title=main.querySelector('h1').textContent+' · '+P.title;
@@ -634,12 +699,14 @@ async function render(){
 }
 main.addEventListener('click',ev=>{
  const l=ev.target.closest('a');
- if(l)history.replaceState({last:l.getAttribute('href')},'',location.href);
+ if(l?.hash.startsWith('#reference?q='))referenceOpen=true;
+ if(l)history.replaceState({...history.state,last:l.getAttribute('href')},'',location.href);
 });
 $('#home').href=P.home;$('#home span').textContent=P.title+'   /   Atlas';
 $('#release').textContent=P.release+'  ·  Local reader';
 $('#provenance').textContent='Run '+X.identity[0]+' · Build '+X.identity[1]+' · Reader '+X.identity[2];
 $('nav').innerHTML=Object.entries(tabs).map(([v,t])=>a(t,v)).join('');
+$('.skip').onclick=ev=>{ev.preventDefault();main.focus();main.scrollIntoView()};
 window.addEventListener('hashchange',render);
 render();
 

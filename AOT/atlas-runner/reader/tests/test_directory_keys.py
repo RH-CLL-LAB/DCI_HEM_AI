@@ -45,6 +45,11 @@ const exercise=()=>{
  }
  run('-'+subject);
  if(hits.length||!out.textContent.includes('Clarify your search'))throw Error('Leading minus');
+ for(const q of ['', 'o', 'unrelated invented phrase']){
+   run(q);
+   if(hits.length||location.href.includes('unrelated')||JSON.stringify(history.state).includes('unrelated'))
+     throw Error('Speculative navigation or retained search');
+ }
  if(named){
    for(const q of ['grove / marker','grove/marker','grove (marker?)','grove (marker)',
                    'grove marker?','grove or marker','grove eller marker','X001?','X001/','X001 &']){
