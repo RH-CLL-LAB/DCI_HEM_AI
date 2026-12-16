@@ -507,6 +507,19 @@ def _checks(data, sources, fields, operations, populations, registry):
     return checks
 
 
+def _frequency_risk(row, k):
+    """A positive gap bounds how many people depart from an endpoint.
+
+    Every such person accounts for at least one unit of the gap. It is
+    generally not an exact person count. Test each band independently.
+    """
+    records, people = int(row["record_count"]), int(row["person_count"])
+    band = row["group_value"]
+    if band == "2_to_4":
+        return 0 < records - 2*people < k or 0 < 4*people - records < k
+    return band == "5_plus" and 0 < records - 5*people < k
+
+
 class _Assessment(NamedTuple):
     feasible: bool
     disclosure_risk: bool
@@ -531,12 +544,13 @@ def _assessment(data):
     for operation in data["measurement-operations"]:
         if operation["dimension"] in {"laboratory", "vital"}:
             channels[operation["table_name"], operation["value_column"]].append(operation)
+    flags = set()
     breakdowns = defaultdict(list)
     for row in data["test-coverage"]:
         if row["metric"] in {"year", "scope"}:
             breakdowns[row["table_name"], row["value_column"], row["descriptor"]].append(row)
-
-    flags = set()
+        elif row["metric"] == "frequency" and _frequency_risk(row, k):
+            flags.add("hold")
 
     def margin(row):
         return (int(row["record_count"]), int(row["person_count"]),
@@ -791,6 +805,35 @@ def _facets(data, k, owners, vocabulary):
                     "Overlapping nested partitions")
 
 
+PAIR_UNASSESSED = {
+    "requires_bridge", "needs_review", "withheld_privacy", "not_collected", "unavailable",
+    "failed", "empty_source", "source_unavailable", "binding_mismatch", "incomplete_keys",
+    "query_failed", "budget_skipped", "invalid_evidence",
+}
+PAIR_MATCHED = {"one_to_one", "one_to_many", "many_to_one", "many_to_many", "mixed_direction"}
+
+
+def _cardinality(label, shared, limits, k):
+    """Necessary v1 bounds. The producer withholds positive cells below k."""
+    require((label == "no_matches") == (shared == 0), "Contradictory match status")
+    if shared == 0:
+        return
+    require(label in PAIR_MATCHED, "Invalid relationship cardinality")
+    minimum = 0
+    for side, (lo, hi) in limits.items():
+        many = label in {"many_to_many", "mixed_direction",
+                         "many_to_one" if side == "left" else "one_to_many"}
+        if many:
+            require(hi >= k, "Insufficient matched repeat support")
+            minimum += max(k, lo)
+        else:
+            require(lo == 0, "Inconsistent single-record relationship")
+    # Mixed directions are two disjoint matched groups. In many-to-many
+    # the same matched people may supply both sides' repeat support.
+    if label == "mixed_direction":
+        require(minimum <= shared, "Insufficient mixed-direction support")
+
+
 def _pairs(data, k, resources, populations):
     registered = _index(data["resource-pairs"], "id")
     evidence = _index(data["relationship-evidence"], "id")
@@ -816,21 +859,27 @@ def _pairs(data, k, resources, populations):
         else:
             require(state == "needs_review", "Unregistered relationship result")
         if state != "published":
-            require(row["cardinality"] == "unassessed" and state in {"requires_bridge", "needs_review",
-                    "withheld_privacy", "not_collected", "unavailable", "failed"}, "Unexpected relationship state")
+            require(row["cardinality"] == "unassessed" and state in PAIR_UNASSESSED, "Unexpected relationship state")
             _blank(row, "people_left people_right shared only_left only_right coverage_left coverage_right")
             continue
-        require(row["cardinality"] in {"one_to_one", "one_to_many", "many_to_one", "many_to_many"},
-                "Invalid relationship cardinality")
         shared = _count(row["shared"])
         _safe(k, shared)
+        limits = {}
         for side in ("left", "right"):
             n, only = _counts(row, f"people_{side} only_{side}", k)
             require(n == shared + only, "Relationship denominator mismatch")
             _ratio(row["coverage_" + side], shared, n)
             source = resources[row[side]]["sources"]
+            limits[side] = (0, shared)
             if source in populations and populations[source]["denominator"] == "whole_source":
-                require(str(n) == populations[source]["people"], "Wrong relationship population")
+                pop = populations[source]
+                require(str(n) == pop["people"], "Wrong relationship population")
+                # Only reviewed all-time v1 pairs with a single direct, whole-source
+                # binding use the producer's common person key and record grain.
+                if pop["route"] == "direct" and registered[pair]["route_status"] == "reviewed_same_database":
+                    repeats = int(pop["repeated"])
+                    limits[side] = (max(0, repeats - only), min(shared, repeats))
+        _cardinality(row["cardinality"], shared, limits, k)
 
 
 def _coverage(data, k, sources, fields):
@@ -863,12 +912,15 @@ def _coverage(data, k, sources, fields):
     for row in data["atlas_spatial_region_coverage"]:
         if row["n_rows"]:
             require(row["coverage_status"] == "observed" and _count(row["n_rows"]) >= k, "Invalid regional evidence")
+    years = {}
+    valid_dates = Counter()
     for name, binding, label in (("atlas_temporal_coverage_years", "date_column", "year"),
                                   ("atlas_date_quality_counts", "date_column", "quality_state"),
                                   ("atlas_spatial_region_counts", "region_column", "region_code")):
         rows = _index(data[name], f"table_name {binding} {label}")
         states = defaultdict(set)
         volumes = Counter()
+        thresholds = {}
         dimension = {"year": "year", "region_code": "region", "quality_state": "date_quality"}[label]
         for (src, column, value), row in rows.items():
             support = _count(row["support_k"])
@@ -882,11 +934,16 @@ def _coverage(data, k, sources, fields):
             require(job is not None and job["release_status"] == expected, "Conflicting coverage release")
             if row["n_rows"]:
                 volumes[src, column] += _count(row["n_rows"])
+                require(thresholds.setdefault((src, column), support) == support,
+                        "Mixed disclosure thresholds in one partition")
+                _safe(support, _count(sources[src]["n_rows"]) - _count(row["n_rows"]))
             if label == "year":
                 require(re.fullmatch("[0-9]{4}", value), "Invalid year evidence")
             if label == "quality_state":
                 require(value in _YEAR | {"valid"} and row["partition_complete"] == "true"
                         and _count(row["n_rows"]) >= support, "Invalid date quality")
+                if value == "valid":
+                    valid_dates[src, column] += _count(row["n_rows"])
                 continue
             status = row["count_privacy_status"]
             states[src, column].add(status)
@@ -901,10 +958,23 @@ def _coverage(data, k, sources, fields):
                 require(status == "withheld_partition_counts" and row["partition_complete"] == "false"
                         and basis == "person_supported_label_only", "Invalid partition hold")
                 _blank(row, "n_rows pct_rows")
-        for (src, _), count in volumes.items():
+        for (src, column), count in volumes.items():
             total = _count(sources[src]["n_rows"])
             require(count <= total and (dimension != "date_quality" or count == total),
                     "Invalid published coverage volume")
+            # v1 screens the full partition, then displays only calendar
+            # years or recognised regions. Omitted categories may be large.
+            key = src, column
+            _safe(thresholds[key], total - count)
+            if dimension == "year":
+                years[key] = count
+            elif dimension == "date_quality" and key in years:
+                # In the verified v1 producer these two complete assessments
+                # share the source, selected date rule and full row denominator.
+                # Candidate-year jobs and label-only displays never enter here.
+                if all(status_rows[src, column, d]["collection_status"] == "complete"
+                       for d in ("year", "date_quality")):
+                    require(years[key] == valid_dates[key], "Inconsistent calendar and quality totals")
 
 
 def validate(site: Path, *, vocabulary=None, prior_margins=None) -> dict:

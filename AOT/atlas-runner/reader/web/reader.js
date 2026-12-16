@@ -58,12 +58,15 @@ const sourceMenu=['source','Source',X.sources.slice().sort()];
 const unique=(arr,key)=>[...new Set(arr.map(x=>x[key]).filter(Boolean))].sort();
 // Resolve whole tokens before matching indexed text. A qualifier can narrow
 // a query, never supply new evidence or override a source selection.
-function intentFor(q,view,identity){
+function intentFor(q,view,identity,raw){
  const cfg=P.discovery;
+ const clarify={title:'Clarify your search',body:'Negation or multiple concepts require separate searches. Rephrase using one term or an exact identifier.',links:[],terms:[],intent:'guide'};
+ // Read operators before punctuation folding. Preserve ordinary internal
+ // hyphens and exact identifiers. Never rank an excluded token as positive.
+ if(/[≠−]|!=|(?:^|[\s([{,;:])(?:[-!–—]|non[-‐‑–\s])(?=\s*[\p{L}\p{N}("'])/u.test(raw))return clarify;
  if(!q||!cfg||identity)return null;
  if(Array.isArray(cfg))return cfg.find(h=>h.queries.some(t=>norm(t)===q));
  const tokens=q.split(' ');
- const clarify={title:'Clarify your search',body:'Negation or multiple concepts require separate searches. Rephrase using one term or an exact identifier.',links:[],terms:[],intent:'guide'};
  if(cfg.negations.some(x=>tokens.includes(norm(x))))return clarify;
  const choices=[];
  for(const rule of cfg.rules){
@@ -112,11 +115,11 @@ function directory(entries,filters=[],placeholder='Search this view'){
   function display(start=0,move=false){
    const raw=search.value.trim().toLowerCase(),q=norm(raw);
    const identifier=raw&&identities.has(raw);
-   const hint=catalog&&intentFor(q,view,identifier);
+   const hint=catalog&&intentFor(q,view,identifier,raw);
    const needles=hint?hint.terms.map(norm):[q], terms=needles.map(matcher);
    const qualifiers=hint?.qualifiers||[];
    const matches=(value,r)=>{
-    if(identifier&&catalog)return r.id===raw;
+    if(identifier&&catalog&&!hint)return r.id===raw;
     if(!hint)return r.exact===q||terms.some(match=>match(value));
     const padded=' '+value+' ';
     return terms.some(match=>match(value))&&qualifiers.every(group=>group.some(w=>padded.includes(' '+w+' ')));
@@ -479,6 +482,8 @@ async function relationships(params){
  const d=await load('sources'), left=find(d.resources,r=>r.id===pair.left),right=find(d.resources,r=>r.id===pair.right);
  let body=tag(pair.status)+' '+tag(pair.cardinality)+text('All time · no clinical window');
  if(pair.status==='published'){
+  if(pair.cardinality==='no_matches')body+=note('No shared people were found in this all-time comparison. Both source populations were assessed.');
+  if(pair.cardinality==='mixed_direction')body+=note('Records repeat on each side for different matched people. No matched person repeats on both sides.');
   body+=metrics(['Shared people',pair.shared],['People on left',pair.people_left],['People on right',pair.people_right]);
   for(const side of ['left','right']){
    const percent=Number(pair['coverage_'+side])*100, shown=percent.toFixed(2);
@@ -488,7 +493,21 @@ async function relationships(params){
    if(!boundary)body+=`<progress max="100" value="${percent}" aria-label="Coverage on ${side}"></progress>`;
   }
   body+=note('This overlap cannot establish a shared clinical event or its sequence. Multiple records may belong to one person.');
- }else body+=note(pair.status==='requires_bridge'?'The demographics bridge is unverified. No overlap is available.':'Needs review. The required linkage has no published overlap. Do not infer it from another pair.');
+ }else{
+  const reason={
+   requires_bridge:'The demographics bridge is unverified. No overlap is available.',
+   budget_skipped:'The query budget prevented this assessment.',
+   query_failed:'The comparison query failed.',
+   empty_source:'One or both source populations were empty.',
+   incomplete_keys:'The required keys were incomplete.',
+   binding_mismatch:'The reviewed binding did not match the source.',
+   source_unavailable:'A required source was unavailable.',
+   invalid_evidence:'The evidence failed validation.',
+   withheld_privacy:'Overlap is withheld for privacy.'
+  };
+  body+=note((reason[pair.status]||'Needs review. The required linkage has no published overlap.')+
+    ' An unavailable count cannot establish zero overlap. Do not infer it from another pair.');
+ }
  return intro+panel(left.label+' ↔ '+right.label,body+cite('relationship-coverage',pair.pair))+
  `<div class="grid">${[left,right].map(r=>panel(r.label,text(e(r.row_grain))+text(e(r.time_anchor))+links(chip('Open resource','resources',{id:r.id}),...r.sources.split(' | ').map(s=>chip(s,'source',{source:s}))))).join('')}</div>`+
  (prior?panel('Documented basis',text(e(prior.basis))+text(e(prior.scope))+cite('relationship-evidence',prior.id)):'')+

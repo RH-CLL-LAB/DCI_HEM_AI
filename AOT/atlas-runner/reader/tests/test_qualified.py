@@ -58,6 +58,16 @@ class QualifiedTests(unittest.TestCase):
                 self.assertIn("Two meanings", r)
                 self.assertIn("0 matches", r)
             self.assertIn("Clarify", results("without bud"))
+            for q in ["grove -marker", "grove ≠ marker", "grove != marker",
+                      "grove −marker", "grove (non-marker)", "bud -timber"]:
+                with self.subTest(q=q):
+                    exclusion = results(q)
+                    self.assertIn("Clarify", exclusion)
+                    self.assertIn("0 matches", exclusion)
+                    self.assertNotIn("direct-match", exclusion)
+            self.assertIn("Two meanings", results("grove-oak"))
+            self.assertIn("Clarify", results("grove -marker", "reference"))
+            self.assertIn("Clarify", results("grove -marker", "tests"))
             self.assertIn("Clarify", results("grove marker bud"))
             self.assertIn("0 matches", results("bud timber", "tests"))
             related = results("budsize")

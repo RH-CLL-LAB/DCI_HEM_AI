@@ -12,7 +12,7 @@ import re
 from types import MappingProxyType
 
 from .package import encode, require
-from .validate import SCHEMAS, _json, disclosure_review_required
+from .validate import SCHEMAS, PAIR_MATCHED, PAIR_UNASSESSED, _json, disclosure_review_required
 
 
 # Physical row grain, authority of the row and scope of any quantitative evidence.
@@ -123,8 +123,8 @@ STATES = {
                           terminology_status="matched not_applicable",
                           local_group_status="matched outside_local_group not_applicable"),
     "relationship-coverage": dict(
-        status="published requires_bridge needs_review withheld_privacy not_collected unavailable failed",
-        cardinality="unassessed one_to_one one_to_many many_to_one many_to_many",
+        status="published " + " ".join(sorted(PAIR_UNASSESSED)),
+        cardinality="unassessed no_matches " + " ".join(sorted(PAIR_MATCHED)),
         time_scope="all_time_no_clinical_window", study_join_authorised="FALSE"),
     "relationship-evidence": dict(person_join_authorized="FALSE"),
     "registry_field_summaries": dict(

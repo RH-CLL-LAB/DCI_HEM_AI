@@ -179,6 +179,21 @@ It must always remain restricted. Review mode cannot override any failed
 input, coverage, person support or denominator check. There is no option
 to promote a held package.
 
+The v1 producer assigns each eligible person to one frequency band per
+scope. A positive gap from a band endpoint bounds the number of people
+who depart from it. Forced small groups require review. The gap itself
+does not generally count people. Published year and region subsets must
+leave either no rows or a supported remainder. Compare complete quality
+and year counts only for the same selected v1 rule and row population.
+
+For a single direct, whole-source relationship the reviewed all-time
+binding must use the same person key and record grain as its population.
+Confirm this producer contract before use. A different key or filtered
+window needs a separately reviewed adapter. A zero match is an assessed
+outcome. Mixed directions mean different people repeat on the two sides.
+Terminal failures and withholding retain their reason and blank counts.
+The portable tests send invented R release outcomes through the reader.
+
 The optional prior_margins argument to screened.validate.validate is
 for an independent, authorised review of comparable margins. Supply
 every source population by exact name, with the same route and denominator
@@ -201,7 +216,8 @@ Optional top-level properties
                   references (reference search terms) and intent. Use guide
                   to provide a choice, term for synonyms, related to label
                   indirect matches and explicit for literal named searches.
-                  Qualifiers narrow matches. Negation requires clarification.
+                  Qualifiers narrow matches. Negation and exclusion
+                  operators require clarification before navigation.
                   Exact codes retain priority. Reference links require a
                   separate choice. No local vocabulary is bundled.
 
