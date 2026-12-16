@@ -140,6 +140,8 @@ def project(t, site, profile, guides, help_text, synonyms, *, decision=None, exp
     field_step = 30
     slices("field",data,field_step)
     field_parts = slices("terms",field_index,1100)
+    # Exact lookup needs only the two identity columns, not the search vocabulary.
+    send("fieldmap", [row[:2] for row in field_index])
     send("review",states)
     send("definitions",t["registry-definition-sources"])
     send("sources",dict(rows=[slim(s) for s in sources], populations=population,
@@ -161,6 +163,37 @@ def project(t, site, profile, guides, help_text, synonyms, *, decision=None, exp
     for i, s in enumerate(names):
         send("time-"+str(i),{k:v[s] for k,v in by_source.items()})
     send("regions",t["atlas_spatial_region_coverage"])
+    # These are labels from separate, validated partitions. A calendar gap
+    # never acquires an observation or a number from the neighbouring years.
+    calendar = []
+    for name in names:
+        for status in by_source["atlas_coverage_status"][name]:
+            if status["dimension"] != "year":
+                continue
+            field = status["column_name"]
+            labels = [[row["year"], "observed" if row["n_rows"] else "label"]
+                      for row in by_source["atlas_temporal_coverage_years"][name]
+                      if row["date_column"] == field and re.fullmatch("[0-9]{4}", row["year"])]
+            calendar.append([name, field, "primary", status["release_status"], labels])
+        for job in checks:
+            if job["source"] != name or job["module"] not in ("annual", "candidate_year"):
+                continue
+            kind = "candidate" if job["module"] == "candidate_year" else "annual"
+            labels = [[row["group_value"], kind] for row in products[job["id"]]
+                      if re.fullmatch("[0-9]{4}", row["group_value"])]
+            calendar.append([name, job["field"], kind,
+                             job["screen"] if job["state"] == "complete" else job["state"], labels])
+        if not any(row[0] == name for row in calendar):
+            calendar.append([name, "", "primary", "unassessed", []])
+    send("calendar", calendar)
+    send("topics", [[g["key"], g.get("disease", g["title"]), g["question"],
+                     [[s.get("id", str(i+1)), s.get("tab", s["heading"])]
+                      for i,s in enumerate(g["steps"])]] for g in guides])
+    send("channels", [[j["source"], j["field"],
+                       next((s["row_grain"] for s in sources if s["source_name"] == j["source"]), ""),
+                       next((f["stored_unit_status"] for f in fields
+                             if (f["source_name"],f["column_name"]) == (j["source"],j["field"])), "")]
+                      for j in checks if j["module"] == "availability"])
     references = {r["code"]:r for r in t["npu_display_dictionary"]}
     breakdown = defaultdict(list)
     for r in t["test-coverage"]:

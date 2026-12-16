@@ -7,7 +7,7 @@ const locked=X.decision.state!=='approved';
 const restriction='Private review only · '+(X.decision.disclosure_hold?'Disclosure hold':'Release unconfirmed')+' · Do not distribute';
 if(locked)document.querySelector('a[href="#downloads"]').textContent='Evidence inventory';
 if(!locked)document.querySelector('#documents').innerHTML='<a href="reader-manifest.json">Reader manifest</a> · <a href="catalogue.json">Metadata catalogue</a> · ';
-const tabs={find:'Search',sources:'Sources',tests:'Tests & vitals',time:'Time & place',links:'Linkage',checks:'Checks',review:'Registry review',studies:'Studies',help:'Help'};
+const tabs={home:'Home',diseases:'Diseases',landscape:'Clinical data',studies:'Study guides',sources:'Sources',oversight:'Review'};
 const $=q=>document.querySelector(q);
 const e=x=>String(x??'').replace(/[<>"'&]/g,c=>({'<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;','&':'&amp;'}[c]));
 const plain=x=>e(x||'Unresolved').replaceAll('_',' ');
@@ -32,29 +32,40 @@ const feature=()=>links(...P.featured.map(x=>chip(...x)));
 const getSource=s=>{if(!X.sources.includes(s))throw Error();return s};
 const find=(arr,fn)=>{const item=arr.find(fn);if(!item)throw Error();return item};
 const cache=new Map(), pending=new Map();
+// A retry for the same key owns a different script, payload and deadline.
+const retired=new WeakSet();
 window.evidencePart=([id,key,data])=>{
- if(JSON.stringify(id)!==JSON.stringify([...X.identity,X.decision.decision_sha256])||!pending.has(key)||cache.has(key))throw Error('Mismatched reader part');
- cache.set(key,data);
+ const entry=pending.get(key), script=document.currentScript;
+ if(retired.has(script))return;
+ if(!entry||('currentScript' in document&&entry.script!==script))throw Error('Mismatched reader part');
+ if(JSON.stringify(id)!==JSON.stringify([...X.identity,X.decision.decision_sha256])||'payload' in entry){
+  entry.fail();return;
+ }
+ entry.payload=data;
 };
 function load(key){
  if(!/^[a-z0-9-]+$/.test(key))throw Error();
  if(cache.has(key))return Promise.resolve(cache.get(key));
- if(!pending.has(key)){
-  const script=document.createElement('script');
-  pending.set(key,new Promise((resolve,reject)=>{
-   script.src='parts/'+key+'.js';
-   const deadline=setTimeout(()=>{if(pending.has(key)){script.remove();pending.delete(key);reject(Error('Load timeout'))}},15000);
-   script.onload=script.onerror=()=>{
-    clearTimeout(deadline);
-    script.remove();pending.delete(key);
-    if(!cache.has(key))return reject(Error('Unavailable part'));
-    resolve(cache.get(key));
-    if(cache.size>85)cache.delete(cache.keys().next().value);
-   };
-  }));
-  document.head.append(script);
- }
- return pending.get(key);
+ if(pending.has(key))return pending.get(key).promise;
+ const script=document.createElement('script'), entry={script};
+ entry.promise=new Promise((resolve,reject)=>{
+  const finish=error=>{
+   if(pending.get(key)!==entry)return;
+   clearTimeout(deadline);
+   retired.add(script);script.remove();pending.delete(key);
+   if(error||!('payload' in entry))return reject(Error(error||'Unavailable part'));
+   cache.set(key,entry.payload);
+   if(cache.size>85)cache.delete(cache.keys().next().value);
+   resolve(entry.payload);
+  };
+  const deadline=setTimeout(()=>finish('Load timeout'),15000);
+  script.src='parts/'+key+'.js';
+  script.onload=()=>finish();
+  script.onerror=entry.fail=()=>finish('Unavailable part');
+ });
+ pending.set(key,entry);
+ try{document.head.append(script)}catch{entry.fail()}
+ return entry.promise;
 }
 const all=async keys=>(await Promise.all(keys.map(load))).flat();
 const norm=x=>String(x??'').toLowerCase().normalize('NFD').replace(/\p{M}/gu,'').replaceAll('ø','o').replaceAll('æ','ae').replace(/[^a-z0-9]+/g,' ').trim();
@@ -142,17 +153,29 @@ function directory(entries,filters=[],placeholder='Search this view'){
   const catalog=['find','tests','reference'].includes(view);
   const items=entries.map(x=>({...x,terms:norm(x.terms),id:String(x.exact||'').toLowerCase(),exact:norm(x.exact),title:norm(x.heading)}));
   const identities=new Set(items.map(x=>x.id));
+  // Match a source and field before folding punctuation or considering a label.
+  const paths=new Map(), folded=new Set();
+  if(view==='find')for(const item of items){
+   if(item.kind!=='Field'&&item.kind!=='Absent identity')continue;
+   for(const join of ['.',' ']){
+    const path=item.source.toLowerCase()+join+item.id;
+    if(!paths.has(path))paths.set(path,[]);
+    paths.get(path).push(item);
+    folded.add(norm(path));
+   }
+  }
   let selectable=false,displayed=null;
   function display(start=0,move=false){
    displayed=search.value;const raw=displayed.trim().toLowerCase();
    const identifier=raw&&identities.has(raw);
    const {words:q,ambiguous}=parseSearch(raw,identifier);
-   const scoped=view==='find'&&items.some(r=>r.kind==='Field'&&
-    (r.source.toLowerCase()+' '+r.id===raw||r.source.toLowerCase()+'.'+r.id===raw));
-   const hint=ambiguous?clarify:catalog&&!scoped&&intentFor(q,view,identifier,raw);
+   const scoped=paths.get(raw), conflict=scoped&&(scoped.length!==1||identifier||scoped[0].kind!=='Field');
+   const hint=ambiguous||(!scoped&&!identifier&&folded.has(q))?clarify:
+    catalog&&!scoped&&intentFor(q,view,identifier,raw);
    const needles=hint?hint.terms.map(norm):[q], terms=needles.map(matcher);
    const qualifiers=hint?.qualifiers||[];
    const matches=(value,r)=>{
+    if(scoped&&!hint)return scoped.includes(r)||r.id===raw;
     if(identifier&&catalog&&!hint)return r.id===raw;
     if(!hint)return r.exact===q||terms.some(match=>match(value));
     const padded=' '+value+' ';
@@ -167,10 +190,11 @@ function directory(entries,filters=[],placeholder='Search this view'){
     }
     // A selected owner must satisfy the entire query, including all filters.
     const selected=r.owners.filter(x=>accepts(x)&&matches(x.terms,r));
-    if(selected.length)filtered.push({...r,html:()=>r.html(selected)});
+    if(selected.length)filtered.push({...r,html:()=>r.html(selected,controls.some(([,c])=>c.value))});
    }
    function direct(x){
     if(!q||view==='reference')return false;
+    if(scoped)return !conflict&&x===scoped[0];
     if(identifier)return x.id===raw&&x.kind!=='Absent identity';
     return hint?hint.intent==='term'&&!qualifiers.length&&needles.includes(x.title):x.title===q;
    }
@@ -200,7 +224,9 @@ function directory(entries,filters=[],placeholder='Search this view'){
    if(view==='reference')update.set('full','1');
    if(page)update.set('start',page);
    history.replaceState({...history.state,searchId},'','#'+view+(update.size?'?'+update:''));
-   out.innerHTML=hintPanel(hint,view,search.value)+`<div class="pager"><span role="status">${num(filtered.length)} matches${filtered.length?` · ${page+1}–${Math.min(filtered.length,page+20)}`:''}</span><div><button id="previous" ${page?'':'disabled'}>Previous</button> <button id="next" ${page+20<filtered.length?'':'disabled'}>Next</button></div></div>`+(hint&&!filtered.length?small('No direct matches in this selection. Review the guidance above.'):list(filtered.slice(page,page+20).map(result)));
+   const choose=scoped&&!hint&&(conflict||!filtered.length);
+   out.innerHTML=(choose?note('Check the exact source and field. Clear conflicting filters or choose a result explicitly.'):'')+
+    hintPanel(hint,view,search.value)+`<div class="pager"><span role="status">${num(filtered.length)} matches${filtered.length?` · ${page+1}–${Math.min(filtered.length,page+20)}`:''}</span><div><button id="previous" ${page?'':'disabled'}>Previous</button> <button id="next" ${page+20<filtered.length?'':'disabled'}>Next</button></div></div>`+(hint&&!filtered.length?small('No direct matches in this selection. Review the guidance above.'):list(filtered.slice(page,page+20).map(result)));
    $('#previous').onclick=()=>display(page-20,true);$('#next').onclick=()=>display(page+20,true);
    if(move)search.focus();
   }
@@ -268,10 +294,11 @@ function testItems(index,jobs){
    return {id,source,field,local,metric,kind:'Measurement',
     terms:norm([code,label,system,da,P.aliases[code],source,field].join(' '))};
   });
-  return {owners,exact:code,heading:label,boost:10,html:selected=>{
+  return {owners,exact:code,heading:label,boost:10,html:(selected,filtered)=>{
    const {source,field,metric}=selected[0];
    const args=selected.length===1?{code,source,field,...(metric?{metric}:{})}:
-    selected.length<owners.length?{code,owners:JSON.stringify(selected.map(x=>x.id).sort((a,b)=>a-b))}:{code};
+    selected.length<owners.length||filtered?{code,owners:JSON.stringify([X.decision.decision_sha256,code,
+     selected.map(x=>[x.source,x.field,x.metric])])}:{code};
    const lines=selected.map(x=>e(x.source+' · '+x.field)+' '+tag(x.metric||'Availability')).join('<br>');
    return row(a(label,'test',args),e([code,system].filter(Boolean).join(' · '))+'<br>'+lines+(system?small('System from reference terminology. Confirm specimen and unit in each source.'):'')+(P.aliases[code]?small('Search aid · '+e(P.aliases[code])):''));
   }};
@@ -369,7 +396,11 @@ async function reference(params){
  }
  if(!params.has('q')&&!params.has('start')&&!params.has('full'))return intro+panel('Full reference search',text(num(T.references)+' entries · opens the complete local index on request.')+chip('Load reference index','reference',{full:'1'}));
  const refs=await all(X.references), released=new Set((await load('locator')).map(r=>r[0]));
- return withDirectory(intro,directory(refs.map(([code,label,system,unit,da])=>({heading:label,terms:[code,label,system,unit,da].join(' '),exact:code,html:()=>row(e(code)+' · '+e(label),e([da,system,unit].filter(Boolean).join(' · '))+' · Reference only',released.has(code)?chip('Released evidence','test',{code}):tag('No released descriptor'))})),[],'Search reference definitions'));
+ const systems=[...new Set(refs.map(x=>x[2]).filter(Boolean))].sort();
+ const groups=systems.length?detail('Browse terminology by reference system',
+  small('Reference systems group definitions only. A shared system cannot establish the stored specimen, method or unit.')+
+  '<div class="domains">'+systems.map(system=>'<a data-system="'+e(system)+'" href="'+e(href('reference',{full:'1',system}))+'">'+e(system)+'</a>').join('')+'</div>'):'';
+ return withDirectory(intro+groups,directory(refs.map(([code,label,system,unit,da])=>({system,heading:label,terms:[code,label,system,unit,da].join(' '),exact:code,html:()=>row(e(code)+' · '+e(label),e([da,system,unit].filter(Boolean).join(' · '))+' · Reference only',released.has(code)?chip('Released evidence','test',{code}):tag('No released descriptor'))})),systems.length?[['system','Reference system',systems]]:[],'Search reference definitions'));
 }
 async function test(params){
  const code=params.get('code');
@@ -377,27 +408,53 @@ async function test(params){
  const [,ref,allOwners]=find(await load('test-'+bucket),x=>x[0]===code);
  const jobs=await load('jobs'), pop=await load('population');
  const selected=params.has('source')||params.has('field')||params.has('metric');
- const target=selected?find(allOwners,([id,rows,facets])=>jobs[id].source===params.get('source')&&
-  jobs[id].field===params.get('field')&&(!params.has('metric')||facets[0]?.metric===params.get('metric'))):null;
- const subset=params.has('owners')?JSON.parse(params.get('owners')):null;
- if(params.has('owners')&&(selected||!Array.isArray(subset)||subset.length<2||subset.length>=allOwners.length||
-   new Set(subset).size!==subset.length||!subset.every(i=>Number.isSafeInteger(i)&&allOwners.some(([n])=>n===i))))throw Error();
- const chosen=new Set(target?[target[0]]:subset||[]);
- const owners=[...allOwners].sort(([x],[y])=>Number(chosen.has(y))-Number(chosen.has(x)));
- const seen=new Set(), order=['availability','recorded','numeric','parsed','decimal_comma_candidate','qualified','qualitative','invalid','missing'];
- let html=head(ref?'Laboratory test':'Vital descriptor',P.labels[code]||ref?.label||code,code)+links(chip('All measurements','tests'),chip('Source comparisons','checks',{module:'availability'}));
- let comparison='';
- if(ref){
-  comparison=panel('Source comparison',small('Source-specific people. No cross-source total or common denominator.')+
-  table(['Source','Available records','People','Parsed records','People with parsed results'],P.laboratories.map(s=>{
-   const owner=owners.find(([i])=>jobs[i].source===s);
-   if(!owner)return [e(s),'Not released','Not released','Not released','Not released'];
-   const rows=owner[1], av=rows.find(x=>x.group_value==='availability'), parsed=rows.find(x=>x.group_value==='parsed');
-   return [e(s),num(av.record_count),num(av.person_count),num(parsed?.record_count),num(parsed?.person_count)];
-  }))+small('Parsed results are syntactic. Units remain unverified. See each source for exact fields and citations.'));
-  comparison+=detail('Reference only · '+ref.system+' · '+ref.unit,text(e(ref.definition))+facts([['Reference system',e(ref.system)],['Reference unit',e(ref.unit)],['Terminology',e(ref.source_label)]])+cite('npu_display_dictionary',code));
+ // Never interpret array positions from an older index as source identities.
+ if(['code','owners','source','field','metric'].some(k=>params.getAll(k).length>1))throw Error();
+ const chosen=new Set();
+ function choose(source,field,metric){
+  const hits=allOwners.filter(([id,,facets])=>jobs[id].source===source&&jobs[id].field===field&&
+   (metric===null||(facets[0]?.metric||'')===metric));
+  if(hits.length!==1||chosen.has(hits[0][0]))throw Error();
+  chosen.add(hits[0][0]);
  }
- html+=note('Read each source separately. Availability, recorded, numeric and parsed counts overlap. A parser accepts a spelling only. Stored units are unverified. No conversion, pooling or cross-source deduplication is supported.');
+ if(params.has('owners')){
+  const selection=JSON.parse(params.get('owners'));
+  if(selected||!Array.isArray(selection)||selection.length!==3||selection[0]!==X.decision.decision_sha256||
+     selection[1]!==code||!Array.isArray(selection[2])||selection[2].length<2||selection[2].length>allOwners.length)throw Error();
+  for(const key of selection[2]){
+   if(!Array.isArray(key)||key.length!==3||!key.every(x=>typeof x==='string'))throw Error();
+   choose(...key);
+  }
+ }else if(selected)choose(params.get('source'),params.get('field'),params.get('metric'));
+ const owners=[...allOwners].sort(([x],[y])=>Number(chosen.has(y))-Number(chosen.has(x)));
+ const channels=await load('channels');
+ const seen=new Set(), order=['availability','recorded','numeric','parsed','decimal_comma_candidate','qualified','qualitative','invalid','missing'];
+ let html=head(ref?'Laboratory test':'Vital descriptor',P.labels[code]||ref?.label||code,code)+
+  '<div class="links"><button type="button" id="compare-link">Source comparisons ↓</button>'+chip('All measurements','tests')+chip('General availability checks','checks',{module:'availability'})+'</div>';
+ const cards=owners.map(([id,rows,facets])=>{
+  const j=jobs[id],s=j.source,scope=pop[s],metric=facets[0]?.metric||'';
+  const channel=channels.find(([name,field])=>name===s&&field===j.field);
+  if(!channel||!scope)throw Error();
+  const by=key=>rows.find(r=>r.group_value===key);
+  const target=by('availability');
+  const values=[['Descriptor',target],['Recorded',by('recorded')],['Numeric',by('numeric')],['Parsed',by('parsed')]];
+  const specimens=unique(facets,'specimen'),units=unique(facets,'observed_unit');
+  const selection=chosen.size?(chosen.has(id)?tag('Selected result'):tag('Other source')):'';
+  const identity=s+' · '+j.field+' · '+(metric||'Availability');
+  return '<article class="compare-card" data-result="'+e(identity)+'">'+selection+
+   '<h3>'+sourceLink(s)+' · '+fieldLink(s,j.field)+'</h3>'+text(e(channel[2]||'Confirm row meaning'))+
+   small('Eligible · '+num(scope.eligible)+' source records · '+plain(scope.denominator)+' · '+num(scope.people)+' people')+
+   table(['Evidence','Records','Distinct people','With repeats'],values.map(([label,r])=>[label,num(r?.record_count),num(r?.person_count),num(r?.repeated)]))+
+   small('Breakdown · '+plain(metric||'unavailable'))+
+   facts([['Specimen',e(specimens.join(', ')||'Unconfirmed')],['Stored unit',plain(channel[3])+' · '+e(units.join(', ')||'No observed unit supplied')],
+          ['Reference unit',e(ref?.unit||'Unavailable')],['Timing','Clinical event unverified']])+
+   links(chip('Check timing','time',{source:s}),chip('Assessment','check',{id:j.id}),'<button type="button" data-detail="'+id+'">Inspect result</button>')+
+   cite('aggregate-products',[s,j.field,j.id,code,...rows.map(r=>r.scope+' / '+r.group_value)].join(' / '))+'</article>';
+ });
+ html+='<section id="comparison" tabindex="-1"><h2>Source comparison</h2>'+
+   note('Read each source separately. Availability, recorded, numeric and parsed counts overlap. A parser accepts a spelling only. Stored units are unverified. No conversion, pooling or cross-source deduplication is supported.')+
+   '<div class="comparison-grid">'+cards.join('')+'</div></section>';
+ if(ref)html+=detail('Reference only · '+ref.system+' · '+ref.unit,text(e(ref.definition))+facts([['Reference system',e(ref.system)],['Reference unit',e(ref.unit)],['Terminology',e(ref.source_label)]])+cite('npu_display_dictionary',code));
  for(const [id,rows,facets] of owners){
   const j=jobs[id],s=j.source, by=g=>rows.find(r=>r.group_value===g), available=by('availability'), numeric=by('numeric');
   if(!available||available.descriptor!==code||available.id!==j.id)throw Error();
@@ -416,14 +473,28 @@ async function test(params){
    small((facets[0].metric==='scope'?'Observed categories may be unknown. They do not verify a specimen or stored unit. ':facets[0].metric==='year'?'People can repeat across years. ':'Frequency describes records per person. ')+'Do not combine these margins with result classes or infer intersections.')+
    cite('test-coverage',[s,j.field,code,facets[0].metric,...facets.map(r=>[r.group_value,r.specimen,r.result_type,r.observed_unit,r.test_name].join(' / '))].join(' / ')):small('No independent breakdown released for this descriptor.'))+
   links(chip('Open '+j.field,'field',{source:s,field:j.field}),chip('Assessment','check',{id:j.id}),chip('Source population','source',{source:s}));
-  html+='<section class="panel" data-owner="'+role+'" data-code="'+e(code)+'" data-source="'+e(s)+'" data-field="'+e(j.field)+'" data-metric="'+e(facets[0]?.metric)+'"><h2>'+e(s+' · '+j.field)+'</h2>'+body+'</section>';
+  html+='<section class="panel result-detail" tabindex="-1" data-job="'+id+'" data-owner="'+role+'" data-code="'+e(code)+'" data-source="'+e(s)+'" data-field="'+e(j.field)+'" data-metric="'+e(facets[0]?.metric)+'"><h2>'+e(s+' · '+j.field)+'</h2>'+body+'</section>';
  }
- html+=comparison;
+
  if(ref)for(const s of P.laboratories)if(!seen.has(s))html+=panel(s,text('No availability product released for this code. Absence does not establish non-use.')+sourceLink(s));
- return html;
+ return {html,bind(){
+  $('#compare-link').onclick=()=>{$('#comparison').focus();$('#comparison').scrollIntoView({block:'start'})};
+  if(matchMedia('(max-width:760px)').matches)for(const card of main.querySelectorAll('.compare-card')){
+   const details=document.createElement('details'), summary=document.createElement('summary');
+   summary.textContent='Counts, units and timing · '+card.dataset.result;
+   details.append(summary);
+   const title=card.querySelector('h3');
+   while(title.nextSibling)details.append(title.nextSibling);
+   card.append(details);
+  }
+  main.querySelectorAll('[data-detail]').forEach(control=>control.onclick=()=>{
+   const row=main.querySelector('[data-job="'+control.dataset.detail+'"]');
+   row.focus();row.scrollIntoView({block:'start'});
+  });
+ }};
 }
 async function field(params){
- const s=getSource(params.get('source')), name=params.get('field'), i=X.sources.indexOf(s), terms=await all(X.fields);
+ const s=getSource(params.get('source')), name=params.get('field'), i=X.sources.indexOf(s), terms=await load('fieldmap');
  const n=terms.findIndex(x=>x[0]===i&&x[1]===name);
  if(n<0)throw Error();
  const [f,r,d,w]=(await load('field-'+Math.floor(n/X.fieldStep)))[n%X.fieldStep];
@@ -544,7 +615,7 @@ async function relationships(params){
  if(pair.status==='published'){
   if(pair.cardinality==='no_matches')body+=note('No shared people were found in this all-time comparison. Both source populations were assessed.');
   if(pair.cardinality==='mixed_direction')body+=note('Records repeat on each side for different matched people. No matched person repeats on both sides.');
-  body+=metrics(['Shared people',pair.shared],['People on left',pair.people_left],['People on right',pair.people_right]);
+  body+=metrics(['Shared people',pair.shared],['People · '+(left.label||pair.left),pair.people_left],['People · '+(right.label||pair.right),pair.people_right]);
   for(const side of ['left','right']){
    const percent=Number(pair['coverage_'+side])*100, shown=percent.toFixed(2);
    const boundary=Number(shown)===0&&Number(pair.shared)>0?'Positive, below display precision':
@@ -573,20 +644,37 @@ async function relationships(params){
  (prior?panel('Documented basis',text(e(prior.basis))+text(e(prior.scope))+cite('relationship-evidence',prior.id)):'')+
  panel('Other requirements',list(data.rows.filter(x=>x!==pair).map(pairRow)));
 }
-function practice(){
- return head('Training only','Fictional practice','All names and figures in this exercise are invented. No study records are loaded.')+
-  panel('Can I compare responses by stage?',text('In the fictional Orchard registry, one form is one record. People can return for another visit.')+
-   table(['Evidence key','Population','What was released'],[
-    ['A · Orchard.Stage','120 forms','100 recorded forms'],
-    ['B · Orchard.Stage','80 registry people','60 recognised stages'],
-    ['C · Orchard.Response','Registry people','Withheld'],
-    ['D · Orchard.Visit','Primary years','Query failed'],
-    ['E · Orchard.Visit','Candidate years','Year labels only']
-   ])+text('Which denominator describes stage categories? Could you calculate a response rate?')+
-   detail('Reveal worked answer',text('B supports a description among 60 people with recognised stage. A measures forms. C supplies no response count and no joint population. D and E cannot order the visits.')+
-    note('Stop before estimating a rate. Ask the registry clinician to verify the form, treatment eligibility and response window.')))+
-  panel('Five useful terms',facts([['Grain','What one row represents.'],['Denominator','The population a count or share refers to.'],['Withheld','Evidence is restricted. Never infer a hidden value.'],['Unavailable','The check cannot supply the answer.'],['Overlap','People represented on both sides. A study join still needs approval.']]))+
-  links(chip('Fictional practice','practice'),chip('First visit','help',{page:'onboarding'}),chip('Worked studies','studies'));
+function practice(params){
+ const cases=[
+  ['Registry forms','Orchard.Stage','One person can have several forms. Stage was recorded on 100 of 120 forms. Among 80 registry people, 60 have recognised stage. Response counts are withheld.',
+   'Which denominator describes the stage categories?',['120 forms','60 people with recognised stage','80 registry people'],1,
+   'Use the 60 people with recognised stage. No linked treatment and response population is established. Ask the registry clinician to check eligibility.'],
+  ['Laboratory results','Brook.Result','A reference dictionary lists a unit. The source reports numeric spelling, an unknown stored unit and an unverified collection date.',
+   'What can be concluded about a pretreatment value?',['Use the reference unit','Use the first calendar year','Neither the unit nor timing is confirmed'],2,
+   'Stop before conversion or defining baseline. Ask the laboratory owner about specimen and units and confirm the event date.'],
+  ['Transfer task','Birch and Reed','Two fictional sources share 60 people at any time. Birch includes 100 people. Reed includes 150. Events have no confirmed order.',
+   'Which claim is supported?',['60% of Birch also appear in Reed','60% of Reed also appear in Birch','Overlap confirms a later infection'],0,
+   'The denominator is Birch. In the other direction the proportion is 40%. Neither direction identifies an event sequence or authorises a join.']
+ ];
+ const i=Number(params.get('task')||1)-1;
+ if(!Number.isInteger(i)||!cases[i])throw Error();
+ const [title,key,context,question,options,right,answer]=cases[i];
+ const html=head('Training only','Fictional practice','All names and figures here are invented. No study records are loaded.')+
+  links(...cases.map(([t],j)=>chip((j+1)+' · '+t,'practice',{task:j+1})))+
+  panel(title,'<h3>'+key+'</h3>'+text(context)+'<fieldset data-exercise><legend>'+question+'</legend>'+
+   options.map((o,k)=>'<label class="check"><input type="radio" name="choice" value="'+k+'">'+o+'</label>').join('')+
+   '<button id="submit-exercise">Check decision</button></fieldset><div id="practice-result" role="status"></div>')+
+  detail('How to use this exercise',text('Read the evidence, select one decision and check it before continuing.'))+
+  panel('Five useful terms',facts([['Grain','What one row represents.'],['Denominator','The population a count or share refers to.'],['Withheld','Evidence is restricted. Never infer a hidden value.'],['Unavailable','The check cannot supply the answer.'],['Overlap','People represented on both sides. A study join still needs authorisation.']]))+
+  links(chip('First visit','help',{page:'onboarding'}),chip('Worked studies','studies'));
+ return {html,bind(){
+  $('#submit-exercise').onclick=()=>{
+   const value=$('input[name=choice]:checked');
+   $('#practice-result').innerHTML=!value?text('Choose a decision first.'):Number(value.value)===right?
+    note('Correct. '+answer)+(i<cases.length-1?chip('Next exercise','practice',{task:i+2}):chip('Finish practice','home')):
+    note('Check what was measured, which population applies and what remains unknown. Try again.');
+  };
+ }};
 }
 function studyRoute(l){
  if(l.pair)return href('links',{pair:l.pair});
@@ -620,15 +708,30 @@ async function studies(params){
   return table(['Exact evidence','Grain','Source population only','Assessment and release'],entries);
  }
  const absent=jobs.filter(j=>j.state==='field_absent'&&namedSources.includes(j.source));
- const html=head('Worked study',g.title,g.question)+(g.answer?panel('What the evidence supports',text(e(g.answer))+note(e(g.decision))):'')+
- (absent.length?detail('Absent identities in these sources · never substitute',list(absent.map(checkRow))):'')+note('These are protocol proposals. Marking a step records your progress only. Clinical meaning and linkage permissions stay unchanged.')+
- g.steps.map((s,i)=>panel((i+1)+' · '+s.heading,text(e(s.body))+links(...s.links.map(l=>`<a class="chip" href="${e(studyRoute(l))}">${e(l.label)}</a>`))+
- stepEvidence(s)+(s.citations.length?detail('Evidence trail',s.citations.map(c=>small(e(c))).join('')):'')+
- `<label class="check"><input type="checkbox" ${done[i]==='1'?'checked':''}> Reviewed this step</label>`)).join('')+
- (timing.length?detail('Year evidence for explicitly named sources',timing.map(({s,layers,source})=>a(source,'time',{source})+timeSummary(s,layers)).join('')):'')+
+ const question=g.disease||g.title;
+ const tabs=g.steps.map(s=>s.tab||s.heading);
+ const jump='<nav class="step-nav" aria-label="Steps in this question">'+tabs.map((label,i)=>'<button data-jump="'+(i+1)+'">'+(i+1)+' · '+e(label)+'</button>').join('')+'</nav>';
+ const direct=g.steps.flatMap((s,i)=>s.links.filter(l=>l.descriptor||l.pair).map(l=>
+  '<a class="chip" data-origin="'+(i+1)+'" href="'+e(studyRoute(l))+'">'+e(l.label)+' →</a>'));
+ const html=head('Worked study · '+question,g.title,g.question)+jump+(direct.length?links(...direct):'')+
+  (g.answer?panel('What the evidence supports',text(e(g.answer))+note(e(g.decision))):'')+
+  (absent.length?detail('Absent identities in these sources · never substitute',list(absent.map(checkRow))):'')+note('These are protocol proposals. Marking a step records your progress only. Clinical meaning and linkage permissions stay unchanged.')+
+  g.steps.map((s,i)=>'<section class="panel step" data-step="'+(i+1)+'" tabindex="-1"><h2>'+(i+1)+' · '+e(s.heading)+'</h2>'+
+   (s.kind==='proposal'?tag('Study proposal'):s.kind==='evidence'?tag('Screened evidence'):tag('Documentary context'))+text(e(s.body))+
+   links(...s.links.map(l=>'<a class="chip" href="'+e(studyRoute(l))+'">'+e(l.label)+'</a>'))+
+   stepEvidence(s)+(s.citations.length?detail('Evidence trail',s.citations.map(c=>small(e(c))).join('')):'')+
+   '<label class="check"><input type="checkbox" '+(done[i]==='1'?'checked':'')+'> Reviewed this step</label></section>').join('')+
+(timing.length?detail('Year evidence for explicitly named sources',timing.map(({s,layers,source})=>a(source,'time',{source})+timeSummary(s,layers)).join('')):'')+
  panel('Feasibility note',text(locked?'Review on screen only. Copy, save and print are restricted.': 'Keep this note local. Use Copy only with a private clipboard and sync disabled. The relative link reopens these steps on this version of the atlas.')+
  `<textarea rows="9" readonly id="note" aria-label="Feasibility note"></textarea><div class="links">${locked?'':'<button id="copy">Copy note</button><button id="save">Save note</button>'}<a id="resume">Reopen checklist</a></div><p id="message" role="status"></p>`)+links(chip('All studies','studies'),chip('Review guidance','help'));
  return {html,bind(){
+  activeStudy={question:g.question,disease:question,steps:tabs};
+  const requested=params.get('step');
+  if(requested!==null&&(!/^[1-9][0-9]*$/.test(requested)||Number(requested)>tabs.length))throw Error();
+  for(const button of main.querySelectorAll('[data-jump]'))button.onclick=()=>{
+   const target=main.querySelector('[data-step="'+button.dataset.jump+'"]');
+   target.focus();target.scrollIntoView({block:'start'});
+  };
   const checks=Array.from(main.querySelectorAll('input[type=checkbox]'));
   function update(){
    const bits=checks.map(c=>c.checked?'1':'0').join(''),route=href('studies',{study:key,done:bits});
@@ -638,6 +741,9 @@ async function studies(params){
    $('#message').textContent=checks.filter(c=>c.checked).length+' of '+checks.length+' reviewed. Evidence gaps remain.';
   }
   checks.forEach(c=>c.onchange=update);update();
+  if(requested)requestAnimationFrame(()=>{
+    if(activeStudy&&main.dataset.ready==='studies')main.querySelector('[data-jump="'+requested+'"]')?.click();
+  });
   if(locked)return;
   $('#copy').onclick=async()=>{try{await navigator.clipboard.writeText($('#note').value);$('#message').textContent='Copied. Keep this note local.'}catch{$('#note').select();$('#message').textContent='The browser blocked clipboard access. Press Ctrl+C to copy the selection.'}};
   $('#save').onclick=()=>{
@@ -669,43 +775,219 @@ async function missing(params){
  if(matches.length!==1)throw Error();
  return check(new URLSearchParams({id:matches[0].id}));
 }
-const pages={practice,missing,find:search,sources,resources,source,field,time,checks,check,review,tests,test,reference,links:relationships,studies,help,downloads};
-const navMap={resources:'sources',source:'sources',check:'checks',test:'tests',reference:'tests',field:'find'};
+// Document-only selection state. History holds opaque keys, never clinical text.
+const journeys=new Map(), locations=new Map();
+let inFlight, activeStudy;
+function remember(map,x){
+ const id=crypto.randomUUID();
+ map.set(id,x);
+ if(map.size>48)map.delete(map.keys().next().value);
+ return id;
+}
+function currentSpot(link){
+ return {url:location.hash||'#home',y:scrollY,state:history.state,
+  anchor:[...main.querySelectorAll('a')].indexOf(link),href:link.getAttribute('href'),
+  open:[...main.querySelectorAll('details')].map(d=>d.open)};
+}
+function track(link){
+ const target=link.getAttribute('href');
+ if(!target?.startsWith('#'))return;
+ const prev=currentSpot(link);
+ history.replaceState({...history.state,spot:remember(locations,prev)},'',location.href);
+ const context=journeys.get(history.state?.journey);
+ if(link.dataset.restore==='list'){
+  inFlight={target,restore:locations.get(history.state?.fromList)};return;
+ }
+ if(link.dataset.restore&&context){
+  inFlight={target,restore:context[link.dataset.restore]};
+  return;
+ }
+ if(!/^#(field|time|test|tests|source|resources|links|check|checks|find|missing|reference)(\?|$)/.test(target))return;
+ const step=link.closest('[data-step]')?.dataset.step||link.dataset.origin;
+
+ const trip=activeStudy&&step?{...activeStudy,step,study:prev}:context&&{...context};
+ if(!activeStudy&&link.closest('.compare-card')&&!trip){
+  const origin=history.state?.fromList;
+  if(origin&&locations.has(origin))inFlight={target,fromList:origin};
+ }
+ if(!trip&&['find','tests'].includes(main.dataset.ready)){
+  inFlight={target,fromList:remember(locations,prev)};
+ }
+ if(!trip)return;
+ if(link.closest('[data-result]')||link.closest('[data-owner]')){
+  trip.selection=link.closest('[data-result]')?.dataset.result||link.closest('[data-owner]').dataset.source+' · '+link.closest('[data-owner]').dataset.field;
+  trip.result=prev;
+ }
+ inFlight={target,journey:remember(journeys,trip)};
+}
+function startRoute(){
+ const move=inFlight;
+ inFlight=null;activeStudy=null;
+ if(move?.target===location.hash){
+  const state=move.restore?{...move.restore.state,spot:remember(locations,move.restore)}:
+    move.fromList?{fromList:move.fromList}:{journey:move.journey};
+  history.replaceState(state,'',location.href);
+ }
+}
+function restoreSpot(){
+ const spot=locations.get(history.state?.spot);
+ if(!spot||spot.url!==(location.hash||'#home'))return false;
+ const a=main.querySelectorAll('a')[spot.anchor];
+ if(!a||a.getAttribute('href')!==spot.href)return false;
+ main.querySelectorAll('details').forEach((d,i)=>d.open=!!spot.open[i]);
+ a.focus({preventScroll:true});window.scrollTo(0,spot.y);return true;
+}
+function trail(){
+ const key=history.state?.journey, trip=journeys.get(key);
+ const origin=locations.get(history.state?.fromList);
+ if(!trip&&origin)return '<aside class="trail"><a data-restore="list" href="'+e(origin.url)+'">← Return to filtered results</a></aside>';
+ if(!trip)return (history.state?.fromList||key)?note('The study context expired. '+a('Choose a study again','studies')):'';
+ const back=(id,label)=>'<a class="chip" data-restore="'+id+'" href="'+e(trip[id].url)+'">'+e(label)+'</a>';
+ return '<aside class="trail" aria-label="Current question"><b>'+e(trip.disease)+' · '+e(trip.steps[trip.step-1])+'</b>'+
+  text(e(trip.question))+ (trip.selection?small('Selected result · '+e(trip.selection)):'')+
+  '<nav class="step-nav" aria-label="Related study steps">'+trip.steps.map((label,i)=>
+   '<a href="'+e(trip.study.url+'&step='+(i+1))+'"'+(String(i+1)===trip.step?' aria-current="step"':'')+'>'+e(label)+'</a>').join('')+'</nav>'+
+  links(back('study','← Back to '+trip.steps[trip.step-1]),trip.result&&trip.result.url!==location.hash?back('result','Return to comparison'):'')+'</aside>';
+}
+const marks=[
+ '<circle cx="8" cy="8" r="5"/><circle cx="19" cy="16" r="6"/><circle cx="6" cy="21" r="3"/>',
+ '<path d="M3 5v18h22M7 17l5-6 4 3 7-9"/><circle cx="12" cy="11" r="1.5"/><circle cx="23" cy="5" r="1.5"/>',
+ '<circle cx="6" cy="6" r="3"/><circle cx="21" cy="14" r="4"/><circle cx="6" cy="22" r="3"/><path d="M9 7l9 5M9 21l9-5M6 9v10"/>'
+];
+const glyph=i=>'<svg width="28" height="28" aria-hidden="true" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+marks[i%3]+'</svg>';
+function questions(topics){
+ return '<div class="questions" aria-label="Start here">'+topics.map(([id,disease,question,steps],i)=>
+  '<a class="question" href="'+e(href('studies',{study:id}))+'"><span>'+glyph(i)+e(disease)+
+  '</span><strong>'+e(question)+'</strong><span class="steps">'+steps.map(x=>e(x[1])).join(' · ')+'</span><span class="go">Explore study →</span></a>').join('')+'</div>';
+}
+async function diseases(){return head('Clinical workspaces','Diseases','Choose a question and follow it from population to evidence and limitations.')+questions(await load('topics'))}
+function quickSearch(){
+ return '<form id="quick" role="search"><label class="sr" for="home-query">Search clinical terms and exact names</label><input id="home-query" type="search" autocomplete="off" spellcheck="false" maxlength="160" placeholder="Term, code, source or field" aria-describedby="search-privacy"><button>Search</button></form>'+
+  '<p id="search-privacy" class="small">English or Danish · Clinical terms only. Keep personal details out of searches.</p>';
+}
+function searchFor(value){
+ const searchId=remember(queries,value);
+ history.pushState({searchId},'','#find');
+ render().then(()=>$('#query')?.focus());
+}
+const exploreLinks=()=>links(chip('Data landscape','landscape'),chip('Coverage over time','matrix'),chip('Relationships','links'));
+function domains(data){
+ const historical=$('#domain-map');
+ return '<div class="domains">'+(historical?historical.innerHTML:unique(data.resources,'domain').map(d=>a(d,'resources',{domain:d})).join(''))+'</div>';
+}
+function catalogue(data){
+ const byName=new Map(data.rows.map(x=>[x.source_name,x]));
+ const cards=unique(data.resources,'domain').map(d=>{
+  const group=data.resources.filter(r=>r.domain===d);
+  return detail(d+' · '+group.length,group.map(r=>detail(r.label,text(e(r.role||r.row_grain||'Confirm the purpose with the source custodian.'))+
+   r.sources.split(' | ').map(name=>{
+    const v=byName.get(name),p=data.populations[name];
+    if(!v)return small('Resource reference only. Confirm its source.');
+    return '<div class="catalogue-row">'+sourceLink(name)+small(e(v.row_grain||'Row meaning unresolved')+' · '+(p?plain(p.denominator)+' · '+num(p.people)+' people':'Population unconfirmed'))+
+      small('Time field · '+(v.date_column?fieldLink(name,v.date_column):'Unconfirmed')+' · '+plain(v.year_evidence||'unassessed'))+
+      links(chip('Fields','find',{source:name,kind:'Field'}),chip('Coverage','time',{source:name}))+'</div>';
+   }).join('')+a('Inspect resource and limits','resources',{id:r.id}))).join(''));
+ });
+ return '<section class="atlas-catalogue"><h2>Browse the data landscape</h2>'+small('Expand a domain, then a resource. Sources may overlap. People cannot be added across entries.')+
+  '<div class="domain-list">'+cards.join('')+'</div></section>';
+}
+async function landscape(){
+ const data=await load('sources');
+ return head('Data landscape','Explore clinical data','Start with a domain or inspect a resource in the catalogue.')+
+  domains(data)+exploreLinks()+links(chip('Tests & vitals','tests'),chip('Time & place','time'),chip('Registry review','review'),chip('Full terminology','reference'))+catalogue(data);
+}
+async function home(){
+ const [topics,data]=await Promise.all([load('topics'),load('sources')]);
+ const html='<section class="welcome"><p class="kicker">Clinical research · Feasibility</p><h1>Explore the '+e(P.title.replace(/\s+atlas$/i,''))+' data</h1>'+quickSearch()+'</section>'+
+  '<section class="starts"><h2>What would you like to study?</h2>'+questions(topics)+'</section>'+
+  '<section class="starts"><h2>Explore by clinical domain</h2>'+domains(data)+'</section>'+
+  '<div class="overview">'+exploreLinks()+a('Try a fictional example →','practice')+'</div>'+catalogue(data)+
+  ($('#previous-tools')?detail('Earlier tools and saved study routes',$('#previous-tools').innerHTML):'');
+ return {html,bind(){
+  $('#quick').onsubmit=event=>{event.preventDefault();searchFor($('#home-query').value)};
+  for(const control of main.querySelectorAll('[data-term]'))control.onclick=ev=>{ev.preventDefault();searchFor(control.dataset.term)};
+  document.documentElement.dataset.atlasReady='entry';
+ }};
+}
+function oversight(){
+ return head('Review','Evidence and release checks','Start with the exact source, field and assessment. Keep unresolved clinical interpretations open.')+
+  links(chip('Assessment inventory','checks'),chip('Registry review','review'),chip('Evidence inventory','downloads'),chip('Reader manual','help'),chip('First visit','help',{page:'onboarding'}))+
+  panel('Release information',facts([['Revision',e(X.identity[2])],['Collection',plain(X.outcomes.collection)],['Interpretation',plain(X.outcomes.interpretation)],['Access',plain(X.decision.state)]]))+
+  note('Review the documentary definition, clinical meaning and permitted population before designing a study. A relationship never grants permission to join records.');
+}
+async function matrix(){
+ const rows=await load('calendar');
+ const years=[...new Set(rows.flatMap(r=>r[4].map(v=>v[0])))].sort();
+ const label={observed:'Observed',label:'Label only',candidate:'Candidate',annual:'Annual'};
+ const html=head('Data landscape','Coverage over time','Only released calendar labels appear. Each line is a separate assessment. A gap is unknown. A candidate year cannot establish event timing.')+
+  links(chip('Time & place','time'),chip('Relationships','links'))+
+  note('Regional availability describes the source inventory. It cannot establish residence, representativeness or the joint distribution of years and regions.')+
+  '<label>Filter by source or field<input id="year-filter" type="search" autocomplete="off" spellcheck="false"></label><div id="calendar"></div>';
+ return {html,bind(){
+  function show(){
+   const term=norm($('#year-filter').value);
+   const entries=rows.filter(([name,col])=>norm(name+' '+col).includes(term)).map(([name,col,kind,state,bins])=>{
+    const labels=new Map(bins);
+    return [a(name,'time',{source:name})+small(e(col||'No date selected')),plain(kind)+'<br>'+tag(state),...years.map(y=>{
+     const status=labels.get(y);
+     return status?'<span class="year '+status+'" data-year="'+y+'" data-state="'+status+'">'+label[status]+'</span>':'<span aria-label="Unknown">—</span>';
+    })];
+   });
+   $('#calendar').innerHTML=table(['Source and field','Assessment',...years],entries)||text('No matching sources.');
+  }
+  $('#year-filter').oninput=show;show();
+ }};
+}
+const pages={home,landscape,diseases,matrix,oversight,practice,missing,find:search,sources,resources,source,field,time,checks,check,review,tests,test,reference,links:relationships,studies,help,downloads};
+const navMap={resources:'sources',source:'sources',check:'oversight',checks:'oversight',review:'oversight',downloads:'oversight',help:'oversight',test:'landscape',tests:'landscape',reference:'landscape',field:'sources',find:'sources',matrix:'landscape',links:'landscape',time:'landscape'};
+// Scrub incoming search text synchronously, including malformed and failed routes.
+// The in-memory params survive for this render only.
+function readRoute(){
+ const [key,query='',extra]=location.hash.slice(1).split('?');
+ const params=new URLSearchParams(query), clean=new URLSearchParams(params);
+ if(extra!==undefined||params.getAll('q').length>1){
+  history.replaceState(history.state,'','#invalid');
+  return ['invalid',new URLSearchParams()];
+ }
+ if(clean.has('q')){
+  clean.delete('q');
+  history.replaceState(history.state,'','#'+key+(clean.size?'?'+clean:''));
+ }
+ return [key,params];
+}
 let epoch=0;
 async function render(){
  if(location.hash==='#content')history.replaceState(null,'','#find');
- const [key,query='']=location.hash.slice(1).split('?'),view=key||'find',params=new URLSearchParams(query),generation=++epoch;
+ const [key,params]=readRoute(),view=key||(location.pathname.endsWith('/DALYCARE_atlas.html')?'home':'find'),generation=++epoch;
+ startRoute();
  main.removeAttribute('data-ready');main.innerHTML='<p role="status">Reading local evidence…</p>';
- for(const item of document.querySelectorAll('nav a')){
+ for(const item of document.querySelectorAll('header nav a')){
   if(item.hash==='#'+(navMap[view]||view))item.setAttribute('aria-current','page');else item.removeAttribute('aria-current');
  }
  try{
   if(!Object.hasOwn(pages,view))throw Error();
   const result=await pages[view](params);
   if(generation!==epoch)return;
-  main.innerHTML=typeof result==='string'?result:result.html;
+  main.innerHTML=trail()+(typeof result==='string'?result:result.html);
   result.bind?.(params,view);
   main.dataset.ready=view;
  }catch{
   if(generation!==epoch)return;
-  main.innerHTML='<p role="alert">Check the local evidence files or try again.</p>'+head('Unavailable','Evidence could not be matched','Check the exact source, field and build. Keep all reader files together.')+a('Search the directory','find');
+  main.innerHTML='<p role="alert">Check the local evidence files or try again.</p>'+head('Unavailable','Evidence could not be matched','Check the exact source, field and build. Keep all reader files together.')+links(chip('Choose a measurement again','tests'),chip('Search the directory','find'));
   main.dataset.ready='error';
  }
  document.title=main.querySelector('h1').textContent+' · '+P.title;
- const restore=history.state?.last;
- const item=restore&&[...main.querySelectorAll('a')].find(l=>l.getAttribute('href')===restore);
- if(item){item.focus({preventScroll:true});item.scrollIntoView({block:'center'})}
- else {main.focus({preventScroll:true});window.scrollTo(0,0)}
+ if(!restoreSpot()){main.focus({preventScroll:true});window.scrollTo(0,0)}
 }
 main.addEventListener('click',ev=>{
  const l=ev.target.closest('a');
  if(l?.hash.startsWith('#reference?q='))referenceOpen=true;
- if(l)history.replaceState({...history.state,last:l.getAttribute('href')},'',location.href);
+ if(l&&!ev.ctrlKey&&!ev.metaKey&&!ev.shiftKey&&!ev.defaultPrevented)track(l);
 });
-$('#home').href=P.home;$('#home span').textContent=P.title+'   /   Atlas';
-$('#release').textContent=P.release+'  ·  Local reader';
+$('#home').href=P.dictionary?P.home:'#home';$('#home span').textContent=/atlas$/i.test(P.title)?P.title:P.title+' Atlas';
+$('#release').textContent='Reader '+X.identity[2]+' · Offline';
 $('#provenance').textContent='Run '+X.identity[0]+' · Build '+X.identity[1]+' · Reader '+X.identity[2];
-$('nav').innerHTML=Object.entries(tabs).map(([v,t])=>a(t,v)).join('');
+$('header nav').innerHTML=Object.entries(tabs).map(([v,t])=>v==='home'&&P.dictionary?'<a href="'+e(P.home)+'">Home</a>':a(t,v)).join('')+a('Search','find');
 $('.skip').onclick=ev=>{ev.preventDefault();main.focus();main.scrollIntoView()};
 window.addEventListener('hashchange',render);
 render();

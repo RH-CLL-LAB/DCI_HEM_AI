@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from decimal import Decimal
 import html
 from hashlib import sha256
 import json
@@ -14,7 +15,7 @@ import zipfile
 
 from . import package
 from .package import require, write
-from .project import project
+from .project import KEYS, project
 from .contract import release_decision
 from .validate import SCHEMAS, _json, validate, disclosure_review_required
 
@@ -221,6 +222,151 @@ def _discovery(settings, studies, vital):
     return settings if version == 2 else rules
 
 
+def _guide_record(tables, product, key):
+    """Resolve one complete key, never a partial selector or a row position."""
+    _record(key, KEYS[product].split())
+    hits = [row for row in tables[product] if all(row[k] == _text(v) for k, v in key.items())]
+    require(len(hits) == 1, "Missing or ambiguous study citation")
+    return hits[0]
+
+
+def _reference(product, key):
+    return product + ".csv · " + " / ".join(key[k] for k in KEYS[product].split())
+
+
+def _link_refs(tables, links):
+    refs = []
+    for link in links:
+        if "descriptor" in link:
+            matches = [r for r in tables["aggregate-products"]
+                       if r["descriptor"] == link["descriptor"] and r["group_value"] == "availability"]
+            require(matches, "Study descriptor without released evidence")
+            refs.extend(_reference("aggregate-products", row) for row in matches)
+            continue
+        if "pair" in link:
+            product, key = "relationship-coverage", {"pair": link["pair"]}
+        elif "field" in link:
+            product, key = "field-evidence", dict(source_name=link["source"], column_name=link["field"])
+        else:
+            product, key = "source-evidence", dict(source_name=link["source"])
+        _guide_record(tables, product, key)
+        refs.append(_reference(product, key))
+    require(refs, "Study step without linked evidence")
+    return refs
+
+
+def _claim(tables, links, spec):
+    """Only supported, independently released cells can populate narrative slots."""
+    _record(spec, {"product", "key", "column"}, {"category"})
+    product, key, column = spec["product"], spec["key"], _text(spec["column"])
+    require(product in ("field-evidence", "registry_field_summaries", "source-populations",
+                        "aggregate-products", "relationship-coverage"), "Unsupported study product")
+    row = _guide_record(tables, product, key)
+    category = column == "category_counts_json"
+    require(category == ("category" in spec), "Invalid study category selector")
+    direction = "none"
+    if product == "field-evidence":
+        owner = dict(source=key["source_name"], field=key["column_name"])
+        denominator, release = row["denominator"], row["availability_privacy_status"]
+        require(column == "n_available" and denominator == "stored_source_rows_including_repeats"
+                and release == "screened_counts", "Unavailable study field")
+    elif product == "registry_field_summaries":
+        owner = dict(source=key["table_name"], field=key["source_column"])
+        denominator = "n_valid" if category else "denominator_n"
+        release = row["publication_status"]
+        require((release == row["summary_status"] == "published" and column in {
+                   "denominator_n", "n_valid", "n_missing", "n_unrecognised", "n_conflicting",
+                   "category_counts_json"}) or
+                (release == "needs_mapping" and row["summary_status"] == "all_unrecognised" and
+                 column == "n_unrecognised"), "Unavailable study summary")
+    elif product == "source-populations":
+        owner = dict(source=key["table_name"])
+        denominator, release = "stored_source_rows", "population_record"
+        require(column == "records", "Unsupported population claim")
+    elif product == "aggregate-products":
+        job = _guide_record(tables, "collection-outcomes", dict(id=key["id"]))
+        owner = dict(source=job["source"], field=job["field"])
+        release = job["screen"]
+        require(job["module"] == "availability" and job["state"] == "complete" and
+                release in ("screened", "partial") and row["scope"] == job["denominator"] and
+                key["group_value"] in ("availability", "parsed", "recorded", "numeric") and
+                column in ("record_count", "person_count") and
+                any(link.get("descriptor") == key["descriptor"] for link in links), "Unbound result claim")
+        denominator = row["scope"] + (" eligible records" if column == "record_count" else " distinct people")
+    else:
+        owner = dict(pair=key["pair"])
+        release = row["status"]
+        require(release == "published" and row["time_scope"] == "all_time_no_clinical_window" and
+                column in ("shared", "people_left", "people_right", "coverage_left", "coverage_right"),
+                "Unreleased relationship claim")
+        direction = "both" if column == "shared" else column.split("_")[1]
+        denominator = ("all-time shared people" if direction == "both" else
+                       f'people_{direction} ({row[direction]})')
+    require(any({k: v for k, v in link.items() if k != "label"} == owner for link in links),
+            "Claim and linked owner disagree")
+    value = row[column]
+    label = column
+    if category:
+        code = _text(spec["category"])
+        counts = [v["n"] for v in _json(value) if v["code"] == code]
+        require(len(counts) == 1, "Missing or ambiguous category claim")
+        value = counts[0]
+        label += " / " + code
+    if column.startswith("coverage_"):
+        require(value != "", "Missing directional coverage")
+        value = f"{Decimal(str(value)):.2%}"
+        require(not (value == "0.00%" and int(row["shared"])) and
+                not (value == "100.00%" and int(row["only_" + direction])), "Misleading study rounding")
+    else:
+        require(re.fullmatch(r"[0-9]+", str(value)), "No published count for study claim")
+        require(int(value) == 0 or int(value) >= int(tables.get("rebuild-contract", {}).get("threshold", 1)),
+                "Below-threshold study claim")
+        value = f"{int(value):,}"
+    claim = dict(spec, owner=owner, denominator=denominator, direction=direction, release=release)
+    ref = f"{_reference(product, key)} · {label} · {denominator} · {release}"
+    return claim, value, ref
+
+
+def compile_step(tables, draft, selectors):
+    """Bind the text, typed claims and visible citations together, in reading order."""
+    _record(draft, {"id", "tab", "heading", "kind", "template", "links"})
+    require(re.fullmatch("[a-z0-9-]+", _text(draft["id"])) and _text(draft["tab"]) and
+            draft["kind"] in ("evidence", "proposal"), "Invalid study navigation")
+    template = _text(draft["template"], paragraphs=True)
+    slots = list(dict.fromkeys(re.findall(r"\{([a-z][a-z0-9_]*)\}", template)))
+    remainder = re.sub(r"\{[a-z][a-z0-9_]*\}", "", template)
+    require("{" not in remainder and "}" not in remainder and set(slots) == selectors.keys()
+            and (not slots or draft["kind"] == "evidence"), "Invalid study placeholders")
+    claims, citations, values = [], [], {}
+    for slot in slots:
+        claim, values[slot], ref = _claim(tables, draft["links"], selectors[slot])
+        claims.append(dict(claim, slot=slot))
+        citations.append(ref)
+    citations.extend(_link_refs(tables, draft["links"]))
+    return dict(draft, body=template.format_map(values), claims=claims, citations=list(dict.fromkeys(citations)))
+
+
+def _check_step(tables, step, typed):
+    if typed:
+        draft = {k: v for k, v in step.items() if k not in ("body", "claims", "citations")}
+        selectors = {}
+        for claim in _list(step["claims"]):
+            _record(claim, {"slot", "product", "key", "column", "owner", "denominator", "direction", "release"},
+                    {"category"})
+            selectors[_text(claim["slot"])] = {k: claim[k] for k in ("product", "key", "column", "category")
+                                                if k in claim}
+        require(compile_step(tables, draft, selectors) == step, "Stale study claim or citation")
+    else:
+        # Older steps have no typed facts. Accept exact link references only.
+        # Discard old prose footnotes and regenerate citations for those links.
+        refs = _link_refs(tables, step["links"])
+        old = {ref.replace(".csv · ", ".csv / ") for ref in refs}
+        for ref in step["citations"]:
+            if ".csv" in ref.casefold() or "/" in ref or "·" in ref:
+                require(ref in refs or ref in old, "Unbound study citation")
+        step["citations"] = list(dict.fromkeys(refs))
+
+
 def _editorial(tables, config):
     """Check all display names, links and references against the approved return."""
     sources = {r["source_name"] for r in tables["source-evidence"]}
@@ -234,7 +380,11 @@ def _editorial(tables, config):
     guides = _list(config.get("guides", []))
     studies = set()
     for guide in guides:
-        _record(guide, {"key", "title", "question", "steps"}, {"answer", "decision"})
+        _record(guide, {"key", "title", "question", "steps"}, {"answer", "decision", "disease"})
+        typed = "disease" in guide
+        if typed:
+            _text(guide["disease"])
+        steps = set()
         if {"answer","decision"} & guide.keys():
             require({"answer","decision"} <= guide.keys(), "Incomplete study decision")
             for item in ("answer","decision"):
@@ -246,7 +396,10 @@ def _editorial(tables, config):
         _text(guide["question"])
         require(_list(guide["steps"]), "Study must have a step")
         for step in guide["steps"]:
-            _record(step, {"heading", "body", "links", "citations"})
+            keys = {"heading", "body", "links", "citations"}
+            if typed:
+                keys.update({"id", "tab", "kind", "template", "claims"})
+            _record(step, keys)
             _text(step["heading"])
             _text(step["body"], paragraphs=True)
             _strings(step["citations"])
@@ -257,6 +410,10 @@ def _editorial(tables, config):
                         or (link.keys() == {"label", "source"} and link["source"] in sources)
                         or (link.keys() == {"label", "source", "field"}
                             and (link["source"], link["field"]) in fields), "Unbound study link")
+            _check_step(tables, step, typed)
+            if typed:
+                require(step["id"] not in steps, "Duplicate study step")
+                steps.add(step["id"])
 
     defaults = dict(home="explore.html", dictionary="", labels={}, aliases={}, sourceNotes={},
                     laboratories=sorted(labs), vitalSource=next(iter(vital), ""), timeExamples=[],

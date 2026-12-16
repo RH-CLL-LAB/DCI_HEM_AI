@@ -1046,8 +1046,6 @@ def coverage_availability(data):
     # SQL field counts can trim spaces only, while coverage can also trim
     # tabs and line breaks. Only types where non-null values cannot be blank
     # support equality without an independently attested text predicate.
-    typed = {"date", "timestamp", "timestamp with time zone", "timestamp without time zone",
-             "smallint", "integer", "bigint", "boolean"}
     for table, binding, dimension in (("atlas_date_quality_counts", "date_column", "date_quality"),
                                        ("atlas_temporal_coverage_years", "date_column", "year"),
                                        ("atlas_spatial_region_counts", "region_column", "region")):
@@ -1082,7 +1080,7 @@ def coverage_availability(data):
             available = _count(field["n_available"])
             require(bound <= available, "Regional coverage exceeds available records" if dimension == "region"
                     else "Date coverage exceeds available records")
-            exact = field.get("column_type", "").lower() in typed
+            exact = field.get("column_type", "").lower() in _EXACT_RECORDING
             states[identity] = "matched" if exact else "upper_bound_only"
             if not complete:
                 continue
@@ -1097,55 +1095,169 @@ def coverage_availability(data):
     return states
 
 
-def recording_bounds(data):
-    """Match only v1 single-valued result channels and separate calendar rules.
+# The field profiler and the result parsers can disagree on whitespace.
+# Only nonblankable types establish an identical NULL predicate.
+_TYPED_DATES = {"date", "timestamp", "timestamp with time zone", "timestamp without time zone"}
+_EXACT_RECORDING = _TYPED_DATES | {"smallint", "integer", "bigint", "boolean"}
+# Single-valued v1 partitions assigned after an explicit NULL/blank test.
+# Encoding measures people. Material can yield unavailable without a value.
+_RECORD_PARTITIONS = {"annual", "candidate_year", "bmi", "micro_result", "future",
+                      "specimen", "pathology", "microbiology", "contacts", "repeated_form"} | _PATTERNS.keys()
 
-    Bound distinct records, never people. A non-blank result is a subset
-    of field availability even if the result parser trims extra whitespace.
-    A linked subset can never establish equality for the whole field.
+
+def recording_bounds(data):
+    """Check disjoint recorded and missing subsets without returning residuals.
+
+    _products proves each nested recording partition is complete. A bare
+    descriptor has no recording partition. Only the recorded/missing level
+    counts, never its parent, nested syntax counts or distinct people.
     """
     fields = _index(data["field-evidence"], "source_name column_name")
     jobs = _index(data["collection-outcomes"], "id")
-    volumes = Counter()
+    k = data["rebuild-contract"]["threshold"]
+    volumes = defaultdict(Counter)
     for product in data["aggregate-products"]:
         key, group = product["id"], product["group_value"]
-        job = jobs[key]
-        module = job["module"]
-        if ((module == "availability" and group == "recorded") or
-                (module in {"candidate_year", "annual"} and re.fullmatch("[0-9]{4}", group))):
-            volumes[key] += _count(product["record_count"])
+        module = jobs[key]["module"]
+        if module == "availability":
+            if group not in {"recorded", "missing"}:
+                continue
+        elif module not in _RECORD_PARTITIONS:
+            continue
+        # Invalid, sentinel and out-of-range values are still recorded.
+        volumes[key]["missing" if group == "missing" else "recorded"] += _count(product["record_count"])
     comparisons = {}
-    for key, n in volumes.items():
+    for key, counts in volumes.items():
         job = jobs[key]
         field = fields[job["source"], job["field"]]
         if field["availability_privacy_status"] != "screened_counts":
             comparisons[key] = "not_released"
-        elif (field["record_scope"] not in {"", "source_rows"} or
-              field["denominator"] != "stored_source_rows_including_repeats" or
-              field["measurement_basis"] != "source_records"):
+            continue
+        if (field["record_scope"] not in {"", "source_rows"} or
+                field["denominator"] != "stored_source_rows_including_repeats" or
+                field["measurement_basis"] != "source_records"):
+            comparisons[key] = "unresolved"
+            continue
+        recorded = counts["recorded"]
+        available = _count(field["n_available"])
+        require(recorded <= available, "Released records exceed available field rows")
+        small = 0 < available - recorded < k
+        if field["column_type"].lower() in _EXACT_RECORDING:
+            missing = _count(field["n_missing"])
+            require(counts["missing"] <= missing, "Released missing records exceed field capacity")
+            small |= 0 < missing - counts["missing"] < k
+        if small:
+            # Even an uncertain small text complement requires private review.
             comparisons[key] = "unresolved"
         else:
-            require(n <= _count(field["n_available"]), "Released records exceed available field rows")
             comparisons[key] = "linked_subset" if job["denominator"] == "linked_only" else "upper_bound_only"
     return comparisons
 
 
-def _check_synopses(status_rows, sources, data):
-    # A primary failure never inherits narrative counts from another
-    # dimension. A separate valid quality assessment remains independent.
-    for (name, col, dimension), status in status_rows.items():
-        if status["release_status"] not in {"budget_skipped", "query_failed"}:
+def _annual_agreement(data, statuses, fields):
+    """Match complete whole-source v1 margins, never a candidate parser.
+
+    Both primary and annual use the same selected column and v1 year rule,
+    including for text. Quality uses that rule with all years grouped into
+    'valid'. The two published assessments may exist independently.
+    """
+    populations = _index(data["source-populations"], "table_name")
+    annual = {}
+    for job in data["collection-outcomes"]:
+        if job["module"] != "annual" or job["screen"] != "screened" or job["denominator"] != "whole_source":
             continue
-        row = sources[name]
-        if dimension in {"year", "region"}:
-            require(not row["years_released" if dimension == "year" else "regions_released"]
-                    and row[dimension + "_evidence"] not in {
-                        "released_years", "labels_only_counts_withheld", "partial_display",
-                        "display_matches_rows", "labels_only", "check_complete_no_usable_bins"},
-                    "Stale coverage summary after unmeasured assessment")
-        if dimension == "date_quality" or (dimension == "year" and
-                (name, col, "date_quality") not in status_rows):
-            require(not row["parse_result"], "Stale parser summary after unmeasured assessment")
+        key = job["source"], job["field"]
+        field = fields[key]
+        if (populations[key[0]]["route"] == "direct" and field["record_scope"] in {"", "source_rows"}
+                and field["column_type"]):
+            annual[job["id"]] = key
+    if not annual:
+        return
+
+    primary, quality = defaultdict(dict), defaultdict(dict)
+    for row in data["atlas_temporal_coverage_years"]:
+        primary[row["table_name"], row["date_column"]][row["year"]] = row["n_rows"]
+    for row in data["atlas_date_quality_counts"]:
+        quality[row["table_name"], row["date_column"]][row["quality_state"]] = _count(row["n_rows"])
+    calendar, classes = defaultdict(dict), defaultdict(Counter)
+    for row in data["aggregate-products"]:
+        job, group = row["id"], row["group_value"]
+        if job not in annual:
+            continue
+        if re.fullmatch("[0-9]{4}", group):
+            calendar[job][group] = row["record_count"]
+            group = "valid"
+        classes[job][group] += _count(row["record_count"])
+    for job, key in annual.items():
+        if statuses.get((*key, "year"), {}).get("release_status") == "published":
+            require(calendar[job] == primary[key], "Conflicting annual calendar partitions")
+        if statuses.get((*key, "date_quality"), {}).get("release_status") == "published":
+            require(classes[job] == quality[key], "Conflicting annual quality partitions")
+
+
+def _check_synopses(status_rows, sources, data):
+    """Reconstruct v1 source summaries from validated rows and status.
+
+    Sparse clients may omit a summary. No supplied label, state or count
+    can contradict its own primary assessment. Quality is independent of
+    calendar display, and candidate dates never fill gaps in either.
+    """
+    years, regions, quality = defaultdict(list), defaultdict(list), defaultdict(list)
+    for row in data["atlas_temporal_coverage_years"]:
+        years[row["table_name"]].append(row)
+    for row in data["atlas_spatial_region_counts"]:
+        if row["region_name"]:
+            regions[row["table_name"]].append(row)
+    for row in data["atlas_date_quality_counts"]:
+        quality[row["table_name"]].append(row)
+    region_checks = defaultdict(list)
+    for (name, col, dimension), status in status_rows.items():
+        if dimension == "region":
+            region_checks[name].append(status)
+
+    def state(checks):
+        if len(checks) != 1:
+            return "not_assessed"
+        release = checks[0]["release_status"]
+        return "check_complete_no_usable_bins" if release == "published" else release
+
+    for name, row in sources.items():
+        year = status_rows.get((name, row["date_column"], "year"))
+        year_state = state([year] if year else [])
+        labels = years[name]
+        if labels:
+            year_state = ("released_years" if labels[0]["partition_complete"] == "true"
+                          else "labels_only_counts_withheld")
+        expected_years = ", ".join(sorted(r["year"] for r in labels))
+        # Historical inventory-only states carry no observations.
+        permitted = {year_state, ""}
+        if not year and not labels:
+            permitted.update({"no_usable_bins", "inapplicable"})
+        require(row["year_evidence"] in permitted and row["years_released"] in {"", expected_years},
+                "Stale year summary")
+
+        expected_quality = ", ".join(r["quality_state"] + " " + r["n_rows"] for r in quality[name])
+        require(row["parse_result"] in {"", expected_quality}, "Stale parser summary")
+
+        region_state = state(region_checks[name])
+        labels = regions[name]
+        summary = row["regions_released"]
+        if labels:
+            # The source-level prose cannot disambiguate several region fields.
+            require(len({r["region_column"] for r in labels}) == 1, "Ambiguous region summary")
+            prefix = f"{len(labels)} labels "
+            if all(r["n_rows"] for r in labels):
+                total = sum(_count(r["n_rows"]) for r in labels)
+                region_state = "display_matches_rows" if total == _count(row["n_rows"]) else "partial_display"
+                if summary:
+                    match = re.fullmatch(prefix + r"covering ([0-9]+(?:[.][0-9]+)?(?:e[+]?[0-9]{1,2})?) records", summary)
+                    require(match and Decimal(match[1]) == total, "Stale region count summary")
+            else:
+                region_state = "labels_only"
+                require(summary in {"", prefix + "without complete counts"}, "Stale region label summary")
+        else:
+            require(not summary, "Stale region summary")
+        require(row["region_evidence"] in {"", region_state}, "Stale region state summary")
 
 
 def _coverage(data, k, sources, fields):
@@ -1181,7 +1293,6 @@ def _coverage(data, k, sources, fields):
                 and (col or release not in {"published", "partial_labels_counts_withheld",
                                            "query_failed", "budget_skipped"}),
                 "Invalid coverage state")
-    _check_synopses(status_rows, sources, data)
     _index(data["atlas_spatial_region_coverage"], "region_code domain")
     for row in data["atlas_spatial_region_coverage"]:
         if row["n_rows"]:
@@ -1277,6 +1388,8 @@ def _coverage(data, k, sources, fields):
                 require(years[key] == valid_dates[key], "Inconsistent calendar and quality totals")
             require(year_minimum[key] <= valid_dates[key], "Unsupported calendar labels")
     coverage_availability(data)
+    _annual_agreement(data, status_rows, fields)
+    _check_synopses(status_rows, sources, data)
 
 
 # This version's selected date coverage and its operation receipt share
