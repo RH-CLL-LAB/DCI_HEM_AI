@@ -333,11 +333,14 @@ class ScreenedEvidenceTests(unittest.TestCase):
                 self.rows["test-coverage"] = [
                     dict(template, group_value="2041", person_count=20+overlap),
                     dict(template, group_value="2042", person_count=20)]
-                if 0 < overlap < 5:
-                    with self.assertRaisesRegex(ValueError, "^Unsafe two-group support$"):
+                if overlap:
+                    # Moving only the person margin while holding both
+                    # volumes at forty would require a negative allocation.
+                    with self.assertRaisesRegex(ValueError, "^Impossible joint population support$"):
                         self.check()
-                else:
-                    self.check()
+                self.rows["test-coverage"][0]["record_count"] = 40 + overlap
+                self.rows["test-coverage"][1]["record_count"] = 40 - overlap
+                self.assertEqual(disclosure_review_required(self.check()), 0 < overlap < 5)
 
     def test_annual_spanning_people_in_larger_partitions(self):
         # Every person has two records. Move one record per selected person
@@ -365,6 +368,11 @@ class ScreenedEvidenceTests(unittest.TestCase):
             for i, n in enumerate((26, 27, 27))
         ]
         self.rows["source-populations"][0]["repeated"] = 60
+        # The original margins force small individual pairs despite a
+        # safe total. A single pair of eight is a safe control instead.
+        self.assertTrue(disclosure_review_required(self.check()))
+        for row, count in zip(self.rows["test-coverage"], (24, 24, 32)):
+            row["record_count"] = count
         self.assertFalse(disclosure_review_required(self.check()))
         self.rows["aggregate-products"][0]["repeated"] = 20
         self.assertTrue(disclosure_review_required(self.check()))

@@ -131,27 +131,58 @@ def _search_key(value):
 
 
 def _discovery(settings, studies, vital):
-    """External editorial search hints. They can never create a field or product."""
-    _record(settings, {"version", "rules"})
-    require(type(settings["version"]) is int and settings["version"] == 1, "Unsupported search policy")
-    seen = set()
+    """External search vocabulary only. Do not assign observation status."""
+    _record(settings, {"version", "rules"}, {"negations", "qualifiers"})
+    version = settings["version"]
+    require(type(version) is int and version in (1, 2), "Unsupported search policy")
+
+    def labels(values, limit, *, tokens=False):
+        items = _strings(values)
+        keys = [_search_key(x) for x in items]
+        require(len(items) <= limit and len(set(keys)) == len(keys) and
+                all(x and (not tokens or " " not in x) for x in keys) and
+                all(len(x) <= 160 for x in items), "Invalid or duplicate search term")
+        return set(keys)
+
+    blocked = set()
+    if version == 2:
+        _record(settings, {"version", "rules", "negations", "qualifiers"})
+        blocked = labels(settings["negations"], 32, tokens=True)
+        require(blocked, "Missing exclusion vocabulary")
+        equivalents = _list(settings["qualifiers"])
+        require(len(equivalents) <= 32, "Excessive search qualifiers")
+        known = blocked.copy()
+        for item in equivalents:
+            keys = labels(item, 12, tokens=True)
+            require(keys and not keys & known, "Conflicting qualifier")
+            known |= keys
+    else:
+        _record(settings, {"version", "rules"})
+    seen = {}
     rules = _list(settings["rules"])
     require(len(rules) <= 64, "Too many search hints")
     for rule in rules:
-        _record(rule, {"queries", "terms", "title", "body", "links"})
+        required = {"queries", "terms", "title", "body", "links"}
+        if version == 2:
+            required |= {"intent", "references"}
+        _record(rule, required)
         _text(rule["title"])
         _text(rule["body"])
-        words = _strings(rule["queries"])
-        require(words and len(words)<=30, "Missing or excessive aliases")
-        for raw in words:
-            word = _search_key(raw)
-            require(word and len(raw)<=160 and word not in seen, "Ambiguous search hint")
-            seen.add(word)
-        terms = _strings(rule["terms"])
-        require(len(terms)<=12 and all(_search_key(t) and len(t)<=160 for t in terms),
-                "Missing or excessive search terms")
+        words = labels(rule["queries"], 30)
+        require(words and not words.intersection(seen), "Ambiguous or missing search hint")
+        for word in words:
+            require(not blocked.intersection(word.split()), "Exclusion inside query alias")
+            seen[word] = rule
+        terms = labels(rule["terms"], 12)
         links = _list(rule["links"])
         require(len(links)<=6 and (links or terms), "Empty search hint")
+        if version == 2:
+            labels(rule["references"], 12)
+            intent = rule["intent"]
+            require(intent in ("guide", "term", "related", "explicit")
+                    and (intent == "guide") == (not terms), "Invalid search intent")
+            if intent == "explicit":
+                require(words == terms and not links, "Explicit search must preserve its identity")
         for link in links:
             require(len(_list(link))==3, "Malformed search link")
             label, route, target = link
@@ -166,8 +197,13 @@ def _discovery(settings, studies, vital):
     for rule in rules:
         for _, route, target in rule["links"]:
             if route in {"tests","reference"}:
-                require(_search_key(target) not in seen, "Recursive search link")
-    return rules
+                other = seen.get(_search_key(target))
+                require(not other or (version == 2 and
+                        (other["intent"] == "explicit" or
+                         (other is rule and route == "reference" and
+                          _search_key(target) in {_search_key(t) for t in rule["references"]}))),
+                        "Recursive search link")
+    return settings if version == 2 else rules
 
 
 def _editorial(tables, config):
@@ -316,7 +352,7 @@ def build(archive, settings, output, *, input_sha256, config_sha256, review_only
         opening += sum(sizes[key] for key in ("source-list", "job-list", *index["fields"], *index["tests"]))
         require(opening <= 524288, "Opening byte budget exceeded")
         code = {name: package.digest(ROOT / "screened" / name)
-                for name in ("build.py", "validate.py", "package.py", "project.py", "contract.py", "__init__.py")}
+                for name in ("build.py", "validate.py", "joint.py", "package.py", "project.py", "contract.py", "__init__.py")}
         code.update(component_hashes)
         pin = package.seal(site, dict(schema_version=1, revision=profile["revision"], run_id=config["run_id"],
                            review_only=restricted, disclosure_hold=held, release_state=decision["state"],

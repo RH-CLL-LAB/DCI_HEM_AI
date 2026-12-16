@@ -15,6 +15,9 @@ import re
 from collections import Counter, defaultdict
 from decimal import Decimal
 from pathlib import Path
+from typing import NamedTuple
+
+from .joint import assess as _joint_assessment
 
 
 # Only contract column names, never any local source or field bindings.
@@ -504,41 +507,19 @@ def _checks(data, sources, fields, operations, populations, registry):
     return checks
 
 
-def _partition_hold(owner, parts, k):
-    """Conservative review for disjoint record groups covering one exact owner.
-
-    A person in several groups contributes between one and G-1 additional
-    memberships. Each membership beyond the second also requires a record
-    beyond that person's second record. Only repeaters can span groups.
-    Never report bounds, identify members, or treat an excess as a count
-    of distinct people. An unresolved small group warrants review.
-    """
-    if len(parts) < 2:
-        return False
-    people, repeated = int(owner["person_count"]), int(owner["repeated"])
-    memberships = sum(int(r["person_count"]) for r in parts)
-    # Test whether the bounds can include 1..k-1 spanning people or
-    # 1..k-1 repeaters confined to a single group. Two groups, or a
-    # maximum of two records per person, make the bounds coincide.
-    excess = memberships - people
-    extra_records = int(owner["record_count"]) - people - repeated
-    width = len(parts) - 1
-    lower = max((excess + width - 1) // width, excess - extra_records)
-    upper = min(excess, repeated)
-    return (upper > 0 and lower < k) or (lower < repeated and upper > repeated - k)
+class _Assessment(NamedTuple):
+    feasible: bool
+    disclosure_risk: bool
+    unresolved: bool
 
 
-def _repeater_hold(owner, rows, k):
-    """Only for proven subsets with identical eligibility and person keys."""
-    repeated = int(owner["repeated"])
-    return any(repeated - k < int(row["repeated"]) < repeated for row in rows)
+def _assessment(data):
+    """Only combine records from the same verified v1 operation and owner.
 
-
-def disclosure_review_required(data):
-    """Check additional overlap risks on already validated, screened evidence.
-
-    A hold applies to the whole package. It never authorises selective removal
-    of a cell, clinical use or onward distribution.
+    A result channel in this producer contract assigns one descriptor per
+    eligible record. The trusted caller must verify that producer identity
+    before accepting v1. A distinct or multi-valued producer needs a new
+    adapter. Absence of coverage never means a zero population.
     """
     k = int(data["rebuild-contract"]["threshold"])
     jobs = {row["id"]: row for row in data["collection-outcomes"]}
@@ -546,35 +527,79 @@ def disclosure_review_required(data):
     products = defaultdict(dict)
     for row in data["aggregate-products"]:
         products[row["id"], row["descriptor"]][row["group_value"]] = row
-    # _facets has established a single scope and complete record partition
-    # for each annual breakdown. Never pool descriptors, channels or years
-    # from different assessments, nor treat reference labels as groups.
-    annual = defaultdict(list)
+    channels = defaultdict(list)
+    for operation in data["measurement-operations"]:
+        if operation["dimension"] in {"laboratory", "vital"}:
+            channels[operation["table_name"], operation["value_column"]].append(operation)
+    breakdowns = defaultdict(list)
     for row in data["test-coverage"]:
-        if row["metric"] == "year":
-            annual[row["table_name"], row["value_column"], row["descriptor"]].append(row)
-    held = False
+        if row["metric"] in {"year", "scope"}:
+            breakdowns[row["table_name"], row["value_column"], row["descriptor"]].append(row)
+
+    flags = set()
+
+    def margin(row):
+        return (int(row["record_count"]), int(row["person_count"]),
+                int(row["repeated"]) if "repeated" in row else None)
+
+    def partition(parent, rows):
+        if rows:
+            flags.add(_joint_assessment(parent, (margin(row) for row in rows), k))
+
+    def repeaters(parent, rows):
+        if any(parent[2] - k < int(row["repeated"]) < parent[2] for row in rows):
+            flags.add("hold")
+
+    siblings = defaultdict(list)
     for (job_id, descriptor), groups in products.items():
         job = jobs[job_id]
         if job["module"] == "encoding":
             continue
+        key = job["source"], job["field"]
         pop = populations[job["source"]]
-        held |= _repeater_hold(pop, groups.values(), k)
+        source = tuple(int(pop[x]) for x in ("eligible", "people", "repeated"))
+        repeaters(source, groups.values())
         if job["module"] != "availability":
-            owner = {"person_count": pop["people"], "repeated": pop["repeated"], "record_count": pop["eligible"]}
-            held |= _partition_hold(owner, groups.values(), k)
+            partition(source, groups.values())
             continue
-        owner = groups["availability"]
-        held |= _partition_hold(owner, annual.get((job["source"], job["field"], descriptor), ()), k)
-        held |= _repeater_hold(owner, groups.values(), k)
-        held |= _partition_hold(owner, [groups[g] for g in ("recorded", "missing") if g in groups], k)
+
+        owner = margin(groups["availability"])
+        # If all source repeaters already repeat in this descriptor, every
+        # person absent from it contributes exactly one residual record.
+        # A small positive surplus forces a small set to span both scopes.
+        if owner[2] == source[2] and 0 < source[0] - owner[0] - (source[1] - owner[1]) < k:
+            flags.add("hold")
+        siblings[job_id, key, pop["route"], pop["denominator"], source].append(owner)
+        partition(owner, breakdowns.get((*key, descriptor)))
+        repeaters(owner, groups.values())
+        partition(owner, [groups[g] for g in ("recorded", "missing") if g in groups])
         if "parsed" in groups:
             syntax = [row for g, row in groups.items() if g in _RESULT]
             recorded = [row for row in syntax if row["group_value"] != "missing"]
-            held |= _partition_hold(owner, syntax, k)
-            held |= _partition_hold(groups["recorded"], recorded, k)
-            held |= _repeater_hold(groups["recorded"], recorded, k)
-    return held
+            partition(owner, syntax)
+            partition(margin(groups["recorded"]), recorded)
+            repeaters(margin(groups["recorded"]), recorded)
+
+    for (job_id, key, route, denominator, source), parts in siblings.items():
+        if len(parts) < 2:
+            continue
+        ops = channels[key]
+        job = jobs[job_id]
+        if (len(ops) != 1 or job["basis"] != "syntactic_result_check" or
+                job["denominator"] != denominator or ops[0]["key_route"] != route or
+                ops[0]["denominator"] != denominator or
+                data["rebuild-contract"]["version"] != "atlas-return-v1"):
+            flags.add("uncertain")
+            continue
+        flags.add(_joint_assessment(source, parts, k))
+    return _Assessment("invalid" not in flags, "hold" in flags, "uncertain" in flags)
+
+
+def disclosure_review_required(data):
+    """An impossibility blocks even review output. Uncertainty requires a hold."""
+    assessment = _assessment(data)
+    require(assessment.feasible, "Impossible joint population support")
+    return assessment.disclosure_risk or assessment.unresolved
 
 
 def _partition_support(owner, parts, reason):
@@ -761,11 +786,6 @@ def _facets(data, k, owners, vocabulary):
             bounds = [(p, int(n > p), min(p, n - p)) for *_, n, p in items]
             _partition_support(owner, bounds, "Impossible annual person coverage" if metric == "year"
                                else "Impossible scope repeat support")
-            if metric == "year" and len(items) == 2:
-                # Preserve the original two-group rejection. Wider cases
-                # are covered by disclosure_review_required after validation.
-                require(not _partition_hold(owner, [{"person_count": p} for *_, p in items], k),
-                        "Unsafe two-group support")
         if metric != "scope" or len(scopes) > 1:
             require(all(r["record_count"] == owner["record_count"] for r in rows.values()),
                     "Overlapping nested partitions")
@@ -923,6 +943,7 @@ def validate(site: Path, *, vocabulary=None, prior_margins=None) -> dict:
         _facets(data, k, owners, vocabulary)
         _pairs(data, k, resources, populations)
         _coverage(data, k, sources, fields)
+        require(_assessment(data).feasible, "Impossible joint population support")
         return data
     except (OSError, KeyError, TypeError, csv.Error, ArithmeticError, RecursionError, UnicodeError) as exc:
         raise ValueError("Malformed screened evidence") from exc

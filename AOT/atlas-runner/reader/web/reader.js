@@ -56,7 +56,34 @@ const norm=x=>String(x??'').toLowerCase().normalize('NFD').replace(/\p{M}/gu,'')
 const matcher=q=>{const words=norm(q).split(' ');return x=>words.every(w=>x.includes(w))};
 const sourceMenu=['source','Source',X.sources.slice().sort()];
 const unique=(arr,key)=>[...new Set(arr.map(x=>x[key]).filter(Boolean))].sort();
-function hintPanel(hint,view){
+// Resolve whole tokens before matching indexed text. A qualifier can narrow
+// a query, never supply new evidence or override a source selection.
+function intentFor(q,view,identity){
+ const cfg=P.discovery;
+ if(!q||!cfg||identity)return null;
+ if(Array.isArray(cfg))return cfg.find(h=>h.queries.some(t=>norm(t)===q));
+ const tokens=q.split(' ');
+ const clarify={title:'Clarify your search',body:'Negation or multiple concepts require separate searches. Rephrase using one term or an exact identifier.',links:[],terms:[],intent:'guide'};
+ if(cfg.negations.some(x=>tokens.includes(norm(x))))return clarify;
+ const choices=[];
+ for(const rule of cfg.rules){
+  for(const name of rule.queries){
+   const words=norm(name).split(' '), rest=tokens.slice();
+   if(words.every(w=>{const i=rest.indexOf(w);if(i<0)return false;rest.splice(i,1);return true}))
+    choices.push({rule,rest});
+  }
+ }
+ if(!choices.length)return null;
+ choices.sort((a,b)=>a.rest.length-b.rest.length);
+ const {rule,rest}=choices[0];
+ if(choices.some(x=>x.rule!==rule&&(x.rest.length===rest.length||
+   x.rule.queries.some(name=>norm(name).split(' ').every(w=>rest.includes(w))))))return clarify;
+ if(rule.intent==='explicit'&&!rest.length)return null;
+ const qualifiers=rest.map(word=>cfg.qualifiers.map(group=>group.map(norm)).find(group=>group.includes(word))||[word]);
+ const terms=view==='reference'&&rule.references.length?rule.references:rule.terms;
+ return {...rule,qualifiers,terms,links:rule.links.filter(([,route,target])=>route!==view||norm(target)!==q)};
+}
+function hintPanel(hint,view,query){
  if(!hint)return '';
  const controls=hint.links.map(([label,route,target])=>{
   if(route==='vitals')return chip(label,'tests',{source:P.vitalSource});
@@ -65,7 +92,7 @@ function hintPanel(hint,view){
  });
  const type=view==='reference'?'Reference only':'Search guidance';
  return '<section class="search-hint" aria-label="Search guidance">'+tag(type)+'<h2>'+e(hint.title)+'</h2>'+
-  text(e(hint.body))+(controls.length?links(...controls):'')+
+  small('Your search · '+e(query))+text(e(hint.body))+(controls.length?links(...controls):'')+
   small('Search suggestions cannot establish an observation or a clinical mapping.')+'</section>';
 }
 function directory(entries,filters=[],placeholder='Search this view'){
@@ -78,38 +105,61 @@ function directory(entries,filters=[],placeholder='Search this view'){
    if(ctrl.selectedIndex<0)throw Error();
    return [key,ctrl];
   });
-  const items=entries.map(x=>({...x,terms:norm(x.terms),exact:norm(x.exact)}));
+  const catalog=['find','tests','reference'].includes(view);
+  const items=entries.map(x=>({...x,terms:norm(x.terms),id:String(x.exact||'').toLowerCase(),exact:norm(x.exact),title:norm(x.heading)}));
+  const identities=new Set(items.map(x=>x.id));
+  let selectable=false;
   function display(start=0,move=false){
-   const q=norm(search.value);
-   const hint=q&&['find','tests','reference'].includes(view)&&P.discovery?.find(h=>h.queries.some(t=>norm(t)===q));
+   const raw=search.value.trim().toLowerCase(),q=norm(raw);
+   const identifier=raw&&identities.has(raw);
+   const hint=catalog&&intentFor(q,view,identifier);
    const needles=hint?hint.terms.map(norm):[q], terms=needles.map(matcher);
-   const matches=(value,exact)=>exact===q||terms.some(match=>match(value));
+   const qualifiers=hint?.qualifiers||[];
+   const matches=(value,r)=>{
+    if(identifier&&catalog)return r.id===raw;
+    if(!hint)return r.exact===q||terms.some(match=>match(value));
+    const padded=' '+value+' ';
+    return terms.some(match=>match(value))&&qualifiers.every(group=>group.some(w=>padded.includes(' '+w+' ')));
+   };
    const accepts=r=>controls.every(([k,c])=>!c.value||r[k]===c.value);
    const filtered=[];
    for(const r of items){
     if(!r.owners){
-     if(matches(r.terms,r.exact)&&accepts(r))filtered.push(r);
+     if(accepts(r)&&matches(r.terms,r))filtered.push(r);
      continue;
     }
-    // Keep a single result per descriptor. Every visible owner must pass
-    // the whole query, including the source, class and breakdown together.
-    const selected=r.owners.filter(x=>accepts(x)&&matches(x.terms,r.exact));
+    // A selected owner must satisfy the entire query, including all filters.
+    const selected=r.owners.filter(x=>accepts(x)&&matches(x.terms,r));
     if(selected.length)filtered.push({...r,html:()=>r.html(selected)});
    }
-   if(q)filtered.sort((a,b)=>score(b)-score(a));
-   function score(x){
-    const title=norm(x.heading);
-    const rank=hint&&x.heading?(needles.includes(title)?70:needles.some(n=>title.startsWith(n+' '))?38:0):0;
-    return (x.exact===q?300:x.exact.startsWith(q)&&!hint?30:0)+rank+(x.boost||0);
+   function direct(x){
+    if(!q||view==='reference')return false;
+    if(identifier)return x.id===raw&&x.kind!=='Absent identity';
+    return hint?hint.intent==='term'&&!qualifiers.length&&needles.includes(x.title):x.title===q;
    }
+   function score(x){
+    const rank=hint&&x.heading?(needles.includes(x.title)?70:needles.some(n=>x.title.startsWith(n+' '))?38:0):0;
+    return (x.id===raw?600:direct(x)||(!hint&&x.title===q)?300:x.exact.startsWith(q)&&!hint?30:0)+rank+(x.boost||0);
+   }
+   if(q)filtered.sort((a,b)=>score(b)-score(a));
    const page=start>=filtered.length||!Number.isSafeInteger(start)||start<0?0:start;
+   selectable=!catalog||(!page&&filtered.length>0&&direct(filtered[0])&&
+    !filtered.slice(1).some(direct)&&(!hint||identifier));
+   function result(x){
+    const html=x.html();
+    if(!catalog||!q)return html;
+    const type=view==='reference'?'reference':direct(x)?'direct':'related';
+    const label=type==='related'?'Related match':type==='direct'?'Direct match':'Reference only';
+    return html.replace('<div class="row"><div>', '<div class="row"><div class="'+type+'-match">')
+     .replace('</a>',m=>m+(type==='reference'?'':' '+tag(label)));
+   }
    const update=new URLSearchParams();
    for(const [key,c] of controls)if(c.value)update.set(key,c.value);
    if(search.value)update.set('q',search.value);
    if(view==='reference')update.set('full','1');
    if(page)update.set('start',page);
    history.replaceState(history.state,'','#'+view+(update.size?'?'+update:''));
-   out.innerHTML=hintPanel(hint,view)+`<div class="pager"><span role="status">${num(filtered.length)} matches${filtered.length?` · ${page+1}–${Math.min(filtered.length,page+20)}`:''}</span><div><button id="previous" ${page?'':'disabled'}>Previous</button> <button id="next" ${page+20<filtered.length?'':'disabled'}>Next</button></div></div>`+(hint&&!filtered.length?small('No direct matches in this selection. The links above open separate searches or guidance.'):list(filtered.slice(page,page+20).map(x=>x.html())));
+   out.innerHTML=hintPanel(hint,view,search.value)+`<div class="pager"><span role="status">${num(filtered.length)} matches${filtered.length?` · ${page+1}–${Math.min(filtered.length,page+20)}`:''}</span><div><button id="previous" ${page?'':'disabled'}>Previous</button> <button id="next" ${page+20<filtered.length?'':'disabled'}>Next</button></div></div>`+(hint&&!filtered.length?small('No direct matches in this selection. Review the guidance above.'):list(filtered.slice(page,page+20).map(result)));
    $('#previous').onclick=()=>display(page-20,true);$('#next').onclick=()=>display(page+20,true);
    if(move)search.focus();
   }
@@ -118,7 +168,7 @@ function directory(entries,filters=[],placeholder='Search this view'){
    if(ev.key!=='Enter')return;
    ev.preventDefault();
    const first=out.querySelector('.list a'),choice=out.querySelector('.search-hint a');
-   if(choice&&!first)choice.focus();else first?.click();
+   if(selectable)first?.click();else choice?.focus();
   };
   controls.forEach(([,c])=>c.onchange=()=>display());
   $('#clear').onclick=()=>{controls.forEach(([,c])=>c.value='');search.value='';display(0,true)};

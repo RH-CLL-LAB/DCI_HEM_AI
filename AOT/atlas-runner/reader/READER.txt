@@ -171,8 +171,8 @@ next step. A resolved cell includes a versioned citation. This interface
 provides no authority to join people, assign clinical timing, or infer
 units or unreleased cells.
 
-A potential small overlap in a complete partition puts the entire
-package on disclosure hold. The command rejects the release. A separate
+Forced small support or inconclusive checks put the entire package
+on disclosure hold. The command rejects the release. A separate
 authorised local review process may call the Python builder with
 review_only=True to produce an explicitly flagged private review copy.
 It must always remain restricted. Review mode cannot override any failed
@@ -187,7 +187,7 @@ uses only one return and cannot assess cross-release risks on its own.
 
 Optional top-level properties
 
-  discovery       Optional version 1 object with a rules array of approved
+  discovery       Optional version 1 or 2 object with a rules array of approved
                   local search guidance. Each rule has queries, terms,
                   title, body and links. Normalised whole queries select
                   the rule. Terms expand lexical search only. Empty terms
@@ -196,6 +196,15 @@ Optional top-level properties
                   a bound study, tests or reference with a search term,
                   or vitals with an empty target and verified inventory.
                   Rules cannot add observations, codes or clinical mappings.
+                  Version 2 also requires negations (single tokens) and
+                  qualifiers (arrays of equivalent tokens). Each rule adds
+                  references (reference search terms) and intent. Use guide
+                  to provide a choice, term for synonyms, related to label
+                  indirect matches and explicit for literal named searches.
+                  Qualifiers narrow matches. Negation requires clarification.
+                  Exact codes retain priority. Reference links require a
+                  separate choice. No local vocabulary is bundled.
+
   synonyms        Array of objects containing source, field and terms.
                   Use one array of approved search terms per exact identity.
   help            Object with manual and onboarding plain-text strings.
@@ -209,6 +218,18 @@ Optional top-level properties
                   in this screened return. Review all claims and citations
                   independently before using them.
 
+Joint support checks
+--------------------
+
+Use this adapter only with a reviewed producer where one availability
+job assigns a single descriptor per eligible record under one key route.
+A different scope requires a separate adapter. The reader reconciles
+joint membership and repetition margins for each channel independently.
+Unclassified records provide capacity only. Unknown support requires review.
+Passing the checks never constitutes disclosure approval. Contradictions block even review
+builds. The checks run on aggregate inequalities and never reconstruct
+individual records. They do not certify safety across multiple releases.
+
 Checks for maintainers
 ----------------------
 
@@ -219,5 +240,5 @@ Run only the synthetic fixtures in the reusable software tree.
 To include the browser smoke check set READER_TEST_CHROME to the trusted
 local Chrome executable path before running the suite. This check uses
 temporary isolated profiles and opens the synthetic output from disk. It
-does not exercise any real input. Without the variable that one browser
-test is skipped. No real data may be used for CI, screenshots or test logs.
+does not exercise any real input. Without this setting the browser tests
+are skipped. No real data may be used for CI, screenshots or test logs.

@@ -14,6 +14,8 @@ REQUIRED = {
     "reader/tests/test_discovery.py": 4,
     "reader/tests/test_build.py": 9,
     "reader/tests/test_validate.py": 33,
+    "reader/tests/test_joint.py": 10,
+    "reader/tests/test_qualified.py": 2,
     "reader/tests/test_owners.py": 5,
     "reader/tests/test_contract.py": 15,
     "reader/evaluation/test_evaluation.py": 8,

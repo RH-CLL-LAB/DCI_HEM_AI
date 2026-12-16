@@ -240,7 +240,7 @@ def release_decision(t, *, revision, input_sha256, profile_sha256,
             "Invalid release flags")
     require(type(revision) is str and revision.strip() and _pin(input_sha256) and _pin(profile_sha256),
             "Invalid decision provenance")
-    held = disclosure_hold or disclosure_review_required(t)
+    held = disclosure_review_required(t) or disclosure_hold
     require(not (approved and (review_only or held)), "Approval conflicts with review restrictions")
     state = "held" if held else "review_only" if review_only else "approved" if approved else "unresolved"
     manifest = t["public-manifest"]
@@ -284,10 +284,14 @@ def _checked_decision(t, decision, expected_pin):
             if expected.keys() == decision.keys() and all(
                     type(decision[k]) is type(v) and decision[k] == v for k, v in expected.items()):
                 return expected
-        except (ValueError, KeyError):
+        except (ValueError, KeyError, TypeError):
             pass
     manifest = t["public-manifest"]
-    held = disclosure_review_required(t) or (type(decision) is dict and decision.get("disclosure_hold") is True)
+    try:
+        held = disclosure_review_required(t) or (type(decision) is dict and decision.get("disclosure_hold") is True)
+    except (ValueError, KeyError, TypeError):
+        # The evidence may have changed since validation. No access is safe.
+        held = True
     return dict(version=1, run=manifest["run_id"], build=manifest["build_id"],
                 state="held" if held else "unresolved", review_only=True, disclosure_hold=held)
 
