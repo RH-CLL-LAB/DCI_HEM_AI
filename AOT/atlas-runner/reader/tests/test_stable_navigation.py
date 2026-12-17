@@ -311,6 +311,70 @@ await go('[data-restore=result]');
 check(same(all('[data-current-result]').map(identity).sort(),expected), 'comparison collapsed on return');
 """), "passed")
 
+    def test_history_identical_reference_addresses_restore_one_render_per_entry(self):
+        site = build_sample(self.root, three())
+        self.assertEqual(journey(site, "reference?full=1", """
+if(one('#open-reference'))await go('#open-reference');
+type('X01');
+const first=history.state.filters;
+one('details:has([data-system])').open=true;
+await go('a[data-system=Fiction]');
+one('#clear').click();
+type('X02');
+const second=history.state.filters;
+check(first && second && first!==second && location.hash==='#reference?full=1', 'expected distinct handles');
+let renders=0;
+const observer=new MutationObserver(records=>renders+=records.filter(r=>r.oldValue===null).length);
+observer.observe(main,{attributes:true,attributeOldValue:true,attributeFilter:['data-ready']});
+async function move(direction,handle,code){
+ const before=renders;
+ await go(()=>history[direction]());
+ check(history.state.filters===handle && one('#query').value===code && one('#system').value==='',
+  'history and filters disagree');
+ const links=all('#results .list a');
+ check(links.length===1 && links[0].hash==='#test?code='+code, 'wrong released result');
+ if(code==='X01')check(document.activeElement===links[0],'Back did not focus the exact released result');
+ check(renders===before+1,'duplicate render');
+}
+await move('back',first,'X01');
+await move('forward',second,'X02');
+await move('back',first,'X01');
+await go(()=>document.activeElement.click());
+check(one('.intro')?.textContent==='X01','wrong opened result');
+await go(()=>history.back());
+await go(()=>history.forward());
+check(one('.intro')?.textContent==='X01' && renders===6,'duplicate or stale navigation');
+"""), "passed")
+
+    def test_explicit_return_restores_snapshot_at_identical_address(self):
+        site = build_sample(self.root, three())
+        self.assertEqual(journey(site, "find", """
+type('X01');
+const original=history.state.filters;
+await go('#results .list a');
+await go('.compare-card[data-source=Dusk] a[href="#time?source=Dusk"]');
+check(same(identity(one('[data-current-result]')),['X01','Dusk','Set','year']), 'wrong timing owner');
+await go('a[href^="#find?source=Dusk"]');
+one('#clear').click();
+type('X02');
+const edited=history.state.filters;
+check(one('[data-restore=list]')?.hash===location.hash && location.hash==='#find', 'missing return');
+await go('[data-restore=list]');
+const returned=history.state.filters;
+check(returned && returned!==original && returned!==edited,'return reused an editable entry');
+check(one('#query').value==='X01' && !one('#source').value && !one('#kind').value &&
+ all('#results .list a').length===1 && one('#results .list a').hash==='#test?code=X01' &&
+ document.activeElement===one('#results .list a'),'filtered return lost');
+check(!one('[data-current-result]'),'invented selection');
+await go(()=>history.back());
+check(history.state.filters===edited && one('#query').value==='X02' &&
+ document.activeElement===one('[data-restore=list]'),'edited selection lost');
+await go(()=>history.forward());
+check(history.state.filters===returned && one('#query').value==='X01','return lost on Forward');
+await go(()=>document.activeElement.click());
+check(same(identity(one('.compare-card[data-source=Dusk]')),['X01','Dusk','Set','year']), 'wrong reopened metric');
+"""), "passed")
+
     def test_typing_does_not_evict_or_rewrite_an_earlier_search(self):
         site = build_sample(self.root, three())
         self.assertEqual(journey(site, "find", """
@@ -326,6 +390,30 @@ check(document.activeElement===one('#results .list a'), 'earlier focus lost');
 await go(() => history.forward());
 await go(() => history.forward());
 check(one('#query')?.value==='invented99', 'later search lost');
+"""), "passed")
+
+    def test_live_handle_cannot_be_replayed_with_another_source(self):
+        site = build_sample(self.root, three())
+        self.assertEqual(journey(site, "find?source=Dawn", """
+type('X01');
+const saved=history.state;
+await go(()=>{location.hash='practice'});
+await go(()=>{
+ history.replaceState(saved,'','#find?source=Dusk');
+ dispatchEvent(new PopStateEvent('popstate',{state:saved}));
+ dispatchEvent(new HashChangeEvent('hashchange'));
+});
+check(main.dataset.ready==='expired' && one('[data-reselect]') && !one('#results,#query'),
+ 'a live handle accepted another source');
+await go('[data-reselect]');
+check(!one('#query').value && !one('#source').value,'unexpected reselection');
+await go(()=>{
+ history.replaceState({journey:'expired'},'','#test?code=X01');
+ dispatchEvent(new PopStateEvent('popstate',{state:history.state}));
+});
+check(main.dataset.ready==='expired' && !one('.compare-card'),'expired journey showed evidence');
+await go('[data-reselect]');
+check(main.dataset.ready==='find' && !one('#query').value,'expired result did not restart safely');
 """), "passed")
 
     def test_expired_filters_require_an_explicit_restart(self):

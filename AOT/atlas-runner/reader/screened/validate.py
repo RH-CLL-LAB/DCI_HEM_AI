@@ -18,6 +18,9 @@ from math import gcd
 from pathlib import Path
 from typing import NamedTuple
 
+from hashlib import sha256
+from .registry_bounds import assess_support
+from .package import encode
 from .joint import assess as _joint_assessment
 
 
@@ -386,7 +389,17 @@ def _registry_policy(policy, data, fields, summaries):
     return frozenset(reviewed)
 
 
+class RegistryResult(NamedTuple):
+    status: str
+    risk: bool
+
+
 def registry_support(summary, field, population, policy) -> str:
+    """Compatibility status only. The package decision also consumes risk."""
+    return _registry_result(summary, field, population, policy, 1).status
+
+
+def _registry_result(summary, field, population, policy, k) -> RegistryResult:
     """Check released margins of a validated v2 scalar and direct v1 population.
 
     The v2 CSV has no row-level run identity. Its binding to this snapshot
@@ -394,8 +407,9 @@ def registry_support(summary, field, population, policy) -> str:
     Pass only the reviewed keys from _registry_policy or None. Unresolved
     means at least one comparison lacks proof, even if another bound ran.
     """
+    risk = False
     if summary["summary_status"] in {"withheld_privacy", "needs_unit_evidence", "field_absent"}:
-        return "not_released"
+        return RegistryResult("not_released", risk)
     key = summary["table_name"], summary["source_column"]
     if not (field and population and key == (field["source_name"], field["column_name"])
             and summary["contract_version"] == "registry-summary-v2" and summary["collection_status"] == "complete"
@@ -409,25 +423,27 @@ def registry_support(summary, field, population, policy) -> str:
             and field["denominator"] == "stored_source_rows_including_repeats"
             and field["n_rows"] == population["records"] == population["eligible"]
             and population["excluded"] == "0"):
-        return "unresolved"
+        return RegistryResult("unresolved", risk)
     require(summary["denominator_n"] == population["people"], "Registry denominator mismatch")
     kind = field["column_type"].lower()
     if kind not in _REGISTRY_SCALAR:
-        return "unresolved"
+        return RegistryResult("unresolved", risk)
     # Conflicting means more than one distinct nonmissing canonical token
     # for the same key. No field availability count is needed for this test.
     conflict = _count(summary["n_conflicting"])
     repeated = _count(population["repeated"])
     require(conflict <= repeated, "Insufficient repeated people for registry conflicts")
+    floor = max(k, _count(summary["minimum_cell_count"]))
+    risk = 0 < repeated - conflict < floor
     if field["availability_privacy_status"] != "screened_counts":
-        return "not_released"
+        return RegistryResult("not_released", risk)
     if kind not in _REGISTRY_RECORDED:
-        return "unresolved"
+        return RegistryResult("unresolved", risk)
     nonmissing = _count(summary["n_valid"]) + _count(summary["n_unrecognised"]) + conflict
     available = _count(field["n_available"])
     require(nonmissing + conflict <= available, "Insufficient available field records for registry values")
     if not policy or key not in policy:
-        return "unresolved"
+        return RegistryResult("unresolved", risk)
     # Under identical predicates, each missing person needs a missing row.
     # Each repeater beyond the nonmissing population needs a second one.
     # If all people are missing, no available row has a possible owner.
@@ -436,10 +452,15 @@ def registry_support(summary, field, population, policy) -> str:
     require(missing_rows >= missing_people and missing_rows + nonmissing >= missing_people + repeated
             and (nonmissing > 0 or available == 0),
             "Insufficient missing field records for registry values")
-    return "validated"
+    outcome = assess_support(people=_count(population["people"]), records=_count(population["records"]),
+                             repeated=repeated, valid=_count(summary["n_valid"]),
+                             unknown=_count(summary["n_unrecognised"]), missing=missing_people,
+                             conflicts=conflict, available=available, k=floor)
+    require(outcome != "invalid", "Impossible registry row support")
+    return RegistryResult("validated", risk or outcome == "hold")
 
 
-def _registry(data, k, fields, populations, vocabulary, missing_policy=None):
+def _registry(data, k, fields, populations, vocabulary, missing_policy=None, *, flags=None):
     keys = "table_name source_column"
     summaries = _index(data["registry_field_summaries"], keys)
     definitions = _index(data["registry-definition-review"], keys)
@@ -512,8 +533,10 @@ def _registry(data, k, fields, populations, vocabulary, missing_policy=None):
             codes.add(item["code"])
             number += item["n"]
         require(number == valid, "Invalid registry distribution denominator")
-        status = registry_support(row, field, populations.get(key[0]), policy)
-        require(key not in policy or status == "validated", "Invalid registry missingness policy")
+        support = _registry_result(row, field, populations.get(key[0]), policy, k)
+        if support.risk and flags is not None:
+            flags.add("hold")
+        require(key not in policy or support.status == "validated", "Invalid registry missingness policy")
     return summaries
 
 
@@ -687,7 +710,38 @@ class _Assessment(NamedTuple):
     unresolved: bool
 
 
-def _assessment(data):
+class RegistryReview(NamedTuple):
+    """Private, immutable provenance. Never a source of approval or a table."""
+    policy: str
+    evidence: str
+    archive: str
+    profiles: tuple
+
+
+def _registry_digest(data):
+    # Releasing another product from a mutated dictionary can also clear
+    # a joint hold, so the proof covers all tables and both contracts.
+    names = data.keys()
+    return sha256(encode({name: sha256(encode(data[name]).encode()).hexdigest()
+                          for name in names}).encode()).hexdigest()
+
+
+class _ValidatedTables(dict):
+    # Keep proof out of table iteration and serialization. A plain dictionary
+    # cannot be used to mint a new decision in place of validated evidence.
+    __slots__ = ("_review",)
+
+    @property
+    def registry_review(self):
+        return self._review
+
+    def __setattr__(self, name, value):
+        if name != "_review" or hasattr(self, "_review"):
+            raise AttributeError("Read-only registry binding")
+        super().__setattr__(name, value)
+
+
+def _assessment(data, *, registry_review=None):
     """Only combine records from the same verified v1 operation and owner.
 
     A result channel in this producer contract assigns one descriptor per
@@ -706,6 +760,22 @@ def _assessment(data):
         if operation["dimension"] in {"laboratory", "vital"}:
             channels[operation["table_name"], operation["value_column"]].append(operation)
     flags = set()
+    proof = data.registry_review if type(data) is _ValidatedTables else None
+    require(registry_review is None or registry_review == proof, "Registry review binding mismatch")
+    if proof is None:
+        flags.add("uncertain")
+    # Always replay contradictions, including after a caller mutates rows.
+    _registry(data, k, _index(data["field-evidence"], "source_name column_name"),
+              _index(data["source-populations"], "table_name"), None,
+              json.loads(proof.policy) if proof else None, flags=flags)
+    if proof and proof.evidence != _registry_digest(data):
+        # Preserve the more specific diagnostic for a contradictory
+        # operation or pair. No other change can silently clear a hold.
+        sources, fields, resources = _dictionary(data, k)
+        _coverage(data, k, sources, fields)
+        coverage_receipts(data)
+        _pairs(data, k, resources, _index(data["source-populations"], "table_name"))
+        raise ValueError("Stale registry evidence")
     if "unresolved" in coverage_availability(data).values() or (
             data.get("field-evidence") and "unresolved" in recording_bounds(data).values()):
         flags.add("uncertain")
@@ -773,15 +843,9 @@ def _assessment(data):
     return _Assessment("invalid" not in flags, "hold" in flags, "uncertain" in flags)
 
 
-def disclosure_review_required(data):
+def disclosure_review_required(data, *, registry_review=None):
     """An impossibility blocks even review output. Uncertainty requires a hold."""
-    # Recheck the unconditional bounds when binding a decision to the rows.
-    # A fresh decision on mutated evidence must not expose impossible counts.
-    if data.get("registry_field_summaries"):
-        _registry(data, data["rebuild-contract"]["threshold"],
-                  _index(data["field-evidence"], "source_name column_name"),
-                  _index(data["source-populations"], "table_name"), None)
-    assessment = _assessment(data)
+    assessment = _assessment(data, registry_review=registry_review)
     require(assessment.feasible, "Impossible joint population support")
     return assessment.disclosure_risk or assessment.unresolved
 
@@ -1606,7 +1670,8 @@ def coverage_receipts(data):
     return links
 
 
-def validate(site: Path, *, vocabulary=None, prior_margins=None, registry_missing_policy=None) -> dict:
+def validate(site: Path, *, vocabulary=None, prior_margins=None, registry_missing_policy=None,
+             _archive="", _profiles=()) -> dict:
     """Return original CSV strings and parsed JSON by file stem, or raise ValueError.
 
     Input must be an authenticated, already manifest-verified site. For a pinned
@@ -1630,7 +1695,7 @@ def validate(site: Path, *, vocabulary=None, prior_margins=None, registry_missin
         paths = {name: downloads / (name + ".csv") for name in SCHEMAS}
         paths.update({name: downloads / (name + ".json") for name in ("rebuild-contract", "evidence-contract")})
         paths["public-manifest"] = base / "public-manifest.json"
-        data = {}
+        data = _ValidatedTables()
         for name, path in paths.items():
             require(not path.is_symlink() and path.is_file() and path.stat().st_size <= 64 * 1024 * 1024,
                     "Unexpected input file for " + name)
@@ -1648,6 +1713,8 @@ def validate(site: Path, *, vocabulary=None, prior_margins=None, registry_missin
         _pairs(data, k, resources, populations)
         _coverage(data, k, sources, fields)
         coverage_receipts(data)
+        data._review = RegistryReview(encode(registry_missing_policy), _registry_digest(data),
+                                      _archive, tuple(_profiles))
         require(_assessment(data).feasible, "Impossible joint population support")
         return data
     except (OSError, KeyError, TypeError, csv.Error, ArithmeticError, RecursionError, UnicodeError) as exc:

@@ -89,7 +89,7 @@ def _strings(items):
     return [_text(v) for v in _list(items)]
 
 
-def _read_inputs(archive, expected, config, stage):
+def _read_inputs(archive, expected, config, stage, *, profile_sha256=None, settings_bytes=None):
     # No extractall, HTML templates, scripts or executable wrappers from the ZIP.
     package.verify_zip(archive, expected)
     with zipfile.ZipFile(archive) as z:
@@ -121,7 +121,17 @@ def _read_inputs(archive, expected, config, stage):
     if "registry_missing_policy" in config:
         require(isinstance(config["registry_missing_policy"],dict), "Invalid registry policy")
         options["registry_missing_policy"] = config["registry_missing_policy"]
-    tables = validate(stage, vocabulary=vocabulary, **options)
+    # The builder verified the original settings bytes. Standalone callers
+    # with a parsed object can bind only known serializations of that object.
+    if settings_bytes is not None:
+        require(type(settings_bytes) is bytes and sha256(settings_bytes).hexdigest() == profile_sha256
+                and package.encode(_json(settings_bytes.decode("utf-8-sig"))) == package.encode(config),
+                "Mismatched settings proof")
+    profiles = (profile_sha256,) if settings_bytes is not None else tuple(
+        sha256(raw.encode()).hexdigest() for raw in
+        (package.encode(config), package.encode(config)+"\n", json.dumps(config, indent=2, ensure_ascii=False)))
+    require(profile_sha256 is None or profile_sha256 in profiles, "Unbound profile")
+    tables = validate(stage, vocabulary=vocabulary, _archive=expected, _profiles=profiles, **options)
     _record(tables["rebuild-contract"], {
         "version", "run_id", "build_id", "collection", "threshold", "numeric_people",
         "historical_operations", "additional_checks", "source_key", "field_key",
@@ -469,13 +479,13 @@ def build(archive, settings, output, *, input_sha256, config_sha256, review_only
     require(type(config["version"]) is int and config["version"] == 1, "Unsupported config version")
     with tempfile.TemporaryDirectory(dir=output.parent, prefix=".reader-") as work:
         source, site = Path(work) / "screened", Path(work) / "site"
-        tables = _read_inputs(archive, input_sha256, config, source)
-        held = disclosure_review_required(tables)
+        tables = _read_inputs(archive, input_sha256, config, source, profile_sha256=config_sha256, settings_bytes=raw)
+        held = disclosure_review_required(tables, registry_review=tables.registry_review)
         require(not held or review_only is True, "Disclosure review required before release")
         require(type(review_only) is bool, "Invalid review mode")
         profile, guides, help_text, synonyms = _editorial(tables, config)
         decision = release_decision(tables, revision=profile["revision"], input_sha256=input_sha256,
-                                    profile_sha256=config_sha256, review_only=review_only,
+                                    profile_sha256=config_sha256, review_only=review_only, registry_review=tables.registry_review,
                                     disclosure_hold=held, approved=approved_decision_sha256 is not None)
         if approved_decision_sha256 is not None:
             require(decision["state"] == "approved" and decision["decision_sha256"] == approved_decision_sha256,
@@ -512,7 +522,7 @@ def build(archive, settings, output, *, input_sha256, config_sha256, review_only
         opening += sum(sizes[key] for key in ("source-list", "job-list", "owner-sets", *index["fields"], *index["tests"]))
         require(opening <= 524288, "Opening byte budget exceeded")
         code = {name: package.digest(ROOT / "screened" / name)
-                for name in ("build.py", "facts.py", "validate.py", "joint.py", "package.py", "project.py",
+                for name in ("build.py", "facts.py", "validate.py", "registry_bounds.py", "joint.py", "package.py", "project.py",
                              "contract.py", "__init__.py")}
         code.update(component_hashes)
         pin = package.seal(site, dict(schema_version=1, revision=profile["revision"], run_id=config["run_id"],

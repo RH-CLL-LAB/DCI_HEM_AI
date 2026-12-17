@@ -14,7 +14,7 @@ from types import MappingProxyType
 from .package import encode, require
 from .validate import (SCHEMAS, PAIR_MATCHED, PAIR_UNASSESSED, PAIR_USE, _json,
                        _pair_permissions, _pairs, _coverage, coverage_availability, coverage_receipts, recording_bounds,
-                       disclosure_review_required)
+                       disclosure_review_required, _ValidatedTables)
 
 
 COVERAGE_TABLES = {
@@ -248,7 +248,7 @@ def _pin(value):
 
 
 def release_decision(t, *, revision, input_sha256, profile_sha256,
-                     review_only, disclosure_hold, approved=False):
+                     review_only, disclosure_hold, approved=False, registry_review=None):
     """Bind the caller's verified decision to a single candidate.
 
     The digest detects drift. Authorisation must come from the trusted
@@ -259,13 +259,23 @@ def release_decision(t, *, revision, input_sha256, profile_sha256,
             "Invalid release flags")
     require(type(revision) is str and revision.strip() and _pin(input_sha256) and _pin(profile_sha256),
             "Invalid decision provenance")
-    held = disclosure_review_required(t) or disclosure_hold
+    held = disclosure_review_required(t, registry_review=registry_review) or disclosure_hold
+    require(type(t) is _ValidatedTables, "Missing validated registry binding")
+    proof = t.registry_review
+    if any(row["summary_method"] == "complete_reviewed_recorded_codes"
+                        and row["policy_version"] == "registry-summary-v2"
+                        for row in t["registry_field_summaries"]):
+        require(proof.archive and proof.profiles, "Missing authenticated registry settings")
+    require((not proof.archive or input_sha256 == proof.archive)
+            and (not proof.profiles or profile_sha256 in proof.profiles), "Wrong registry review profile")
     require(not (approved and (review_only or held)), "Approval conflicts with review restrictions")
     state = "held" if held else "review_only" if review_only else "approved" if approved else "unresolved"
     manifest = t["public-manifest"]
     record = dict(version=1, run=manifest["run_id"], build=manifest["build_id"], revision=revision,
                   input_sha256=input_sha256, profile_sha256=profile_sha256, evidence_sha256=_evidence_digest(t),
                   disclosure_hold=held, review_only=state != "approved", state=state)
+    if proof.policy != "null":
+        record["registry_policy_sha256"] = _digest(proof.policy)
     return dict(record, decision_sha256=_digest(record))
 
 
@@ -289,7 +299,7 @@ class ReviewContext:
         return cls(decision["decision_sha256"], purpose)
 
 
-def _checked_decision(t, decision, expected_pin):
+def _checked_decision(t, decision, expected_pin, *, registry_review=None):
     """Never echo untrusted or stale decision fields into responses."""
     if type(decision) is dict and (
             (expected_pin is None and decision.get("state") != "approved") or
@@ -298,7 +308,8 @@ def _checked_decision(t, decision, expected_pin):
             expected = release_decision(
                 t, revision=decision["revision"], input_sha256=decision["input_sha256"],
                 profile_sha256=decision["profile_sha256"], review_only=decision["state"] == "review_only",
-                disclosure_hold=decision["disclosure_hold"], approved=decision["state"] == "approved")
+                disclosure_hold=decision["disclosure_hold"], approved=decision["state"] == "approved",
+                registry_review=registry_review)
             # Compare JSON types strictly. Python alone equates 1 with True.
             if expected.keys() == decision.keys() and all(
                     type(decision[k]) is type(v) and decision[k] == v for k, v in expected.items()):
@@ -307,7 +318,7 @@ def _checked_decision(t, decision, expected_pin):
             pass
     manifest = t["public-manifest"]
     try:
-        held = disclosure_review_required(t) or (type(decision) is dict and decision.get("disclosure_hold") is True)
+        held = disclosure_review_required(t, registry_review=registry_review) or (type(decision) is dict and decision.get("disclosure_hold") is True)
     except (ValueError, KeyError, TypeError):
         # The evidence may have changed since validation. No access is safe.
         held = True
@@ -318,7 +329,7 @@ def _checked_decision(t, decision, expected_pin):
 class Lookup:
     """Bind exact CSV keys once. A successful resolution returns one cell, never a row set."""
 
-    def __init__(self, t, *, decision=None, review_context=None, expected_decision_sha256=None):
+    def __init__(self, t, *, decision=None, review_context=None, expected_decision_sha256=None, registry_review=None):
         from .project import KEYS
         self.keys = {name: key.split() for name, key in KEYS.items()}
         require(self.keys.keys() == SCHEMAS.keys() == GRAINS.keys(), "Inconsistent contract coverage")
@@ -355,7 +366,7 @@ class Lookup:
                         {"state", "screen", "summary_status", "route", "status", "denominator",
                          "unit_status", "scope", "metric", "release_status", "definition_status"}},
                 allowed_states=closed)
-        record = _checked_decision(t, decision, expected_decision_sha256)
+        record = _checked_decision(t, decision, expected_decision_sha256, registry_review=registry_review)
         self._coverage_links, self._available, self._recording = {}, {}, {}
         # A stale decision can only abstain. Never derive new coverage
         # context from rows that no longer belong to that decision.

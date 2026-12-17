@@ -43,6 +43,5 @@ td b{white-space:nowrap}progress{height:.82rem;width:100%;accent-color:var(--acc
 .check{display:flex;align-items:center;gap:.55rem}.check input{width:20px;height:20px;accent-color:var(--accent)}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;font:1rem/1.65 "Segoe UI",sans-serif;max-width:80ch}
 
-main :focus-visible{scroll-margin-block:8rem}
-main{scroll-margin-top:6rem}
+main :focus-visible,main{scroll-margin-block:6px}
 @media(forced-colors:active){:focus-visible{outline:3px solid Highlight}.tag{border:1px solid CanvasText}}

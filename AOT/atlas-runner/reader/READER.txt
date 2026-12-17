@@ -179,6 +179,20 @@ It must always remain restricted. Review mode cannot override any failed
 input, coverage, person support or denominator check. There is no option
 to promote a held package.
 
+For a verified scalar on the same direct whole-source key, every person
+with conflicting canonical values must repeat. A proved small group of
+other repeaters requires a hold even if availability is absent. Only
+independently reviewed identical missingness permits comparing surplus
+available rows and people. Check both available and missing row surplus
+and the complement among people with one distinct value. Extra rows
+are not a headcount. The stricter
+of the validated summary and contract minima applies to these checks.
+Contradictions take priority over a hold. Never publish residuals.
+
+Keep the validated in-memory tables with their private registry proof.
+Revalidate trusted settings after a reload. A serialized dictionary or
+copied profile alone cannot carry that authority into a fresh decision.
+
 The v1 producer assigns each eligible person to one frequency band per
 scope. For two through four records the reader tests whether each
 exact frequency can simultaneously be absent or reach the threshold.

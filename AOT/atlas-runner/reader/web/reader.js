@@ -428,10 +428,10 @@ async function reference(params){
  if(X.decision.disclosure_hold&&!referenceOpen){
   // Loading all definitions always requires an explicit action on this page.
   referencePending=params.get('q')||'';
-  history.replaceState(history.state,'','#reference');
+  storeEntry('#reference');
   return {html:intro+panel('Full reference search',text(num(T.references)+' entries · opens the complete local index on request.')+
    '<button type="button" id="open-reference">Load reference index</button>'),bind(){
-    $('#open-reference').onclick=()=>{referenceOpen=true;history.replaceState(history.state,'','#reference?full=1');render()};
+    $('#open-reference').onclick=()=>{referenceOpen=true;storeEntry('#reference?full=1');render()};
   }};
  }
  if(!params.has('q')&&!params.has('start')&&!params.has('full'))return intro+panel('Full reference search',text(num(T.references)+' entries · opens the complete local index on request.')+chip('Load reference index','reference',{full:'1'}));
@@ -538,7 +538,7 @@ async function test(params){
   screenMode();
   main.querySelectorAll('[data-detail]').forEach(control=>control.onclick=()=>{
    const row=main.querySelector('[data-job="'+control.dataset.detail+'"]');
-   row.focus();row.scrollIntoView({block:'start'});
+   row.focus({preventScroll:true});revealTarget(row);
   });
  }};
 }
@@ -798,7 +798,7 @@ async function studies(params){
   const checks=Array.from(main.querySelectorAll('input[type=checkbox]'));
   function update(){
    const bits=checks.map(c=>c.checked?'1':'0').join(''),route=href('studies',{study:key,done:bits});
-   history.replaceState(history.state,'',route);
+   storeEntry(route);
    $('#resume').href='explore.html'+route;
    $('#note').value=[...(locked?[restriction,'For local evidence review · '+X.decision.decision_sha256]:[]),g.title,g.question,...(g.answer?['Study interpretation',g.answer,g.decision]:[]),'Local study proposal only. No person join authorised.',X.identity.join(' / '),'explore.html'+route,...g.steps.map((s,i)=>['',checks[i].checked?'[Reviewed]':'[Open]',s.heading,
     ...(g.schema!==2?['Documentary context',s.body,...s.citations]:s.kind==='proposal'?['Study proposal',s.editorial]:
@@ -854,15 +854,19 @@ function remember(map,x){
 function recallView(key,fallback=''){
  return current.filters?.[key]??fallback;
 }
+function storeEntry(url=location.hash){
+ if(current.url!==url)current=Object.freeze({...current,url});
+ entries.set(activeEntry,current);
+ const key=Object.values(current.filters||{}).some(Boolean)?'filters':current.trip?'journey':'nav';
+ if(url!==location.hash||history.state?.[key]!==activeEntry)history.replaceState({[key]:activeEntry},'',url||location.href);
+}
 // Only a navigation allocates a slot. Editing replaces this entry's value.
 // Captured return targets keep the earlier immutable value, even on a shared URL.
 function saveView(key,value,url=location.hash){
  if(recallView(key)===value&&url===location.hash)return;
  const filters=Object.freeze({...current.filters,[key]:value});
  current=Object.freeze({...current,filters,spot:null});
- entries.set(activeEntry,current);
- const keyName=Object.values(filters).some(Boolean)?'filters':current.trip?'journey':'nav';
- if(url!==location.hash||history.state?.[keyName]!==activeEntry)history.replaceState({[keyName]:activeEntry},'',url);
+ storeEntry(url);
 }
 function rowIdentity(node){
  const path=[];
@@ -875,12 +879,47 @@ function rowIdentity(node){
  return JSON.stringify(path);
 }
 const anchorKey=a=>JSON.stringify([rowIdentity(a),a.getAttribute('href'),a.textContent]);
+// Keep the focus outline clear of both the review notice and table headings.
+// For a long evidence panel expose its heading, then let the reader scroll.
+function revealTarget(node,box=node.closest('.scroll')){
+ const rect=n=>n.getBoundingClientRect();
+ function adjust(){
+  if(document.activeElement!==node||!node.isConnected)return;
+  const delta=(a,b,start,end)=>a<start||b-a>end-start?a-start:Math.max(0,b-end);
+  const top=($('#review-hold')?.getBoundingClientRect().bottom||0)+6,end=innerHeight-6;
+  let r=rect(node),start=r.top;
+  if(box){
+   const b=rect(box),row=node.closest('#calendar tr')?.cells[0];
+   if(row&&getComputedStyle(row).position==='static'){
+    const heading=rect(row).top;
+    if(r.bottom-heading<=end-top)start=heading;
+   }else{
+    const x=row&&!row.contains(node)?rect(row).width:0,y=row?rect(box.querySelector('thead')).height:0;
+    box.scrollBy(delta(r.left,r.right,b.left+x,b.left+box.clientWidth),
+                 delta(r.top,r.bottom,b.top+y,b.top+box.clientHeight));
+    r=row&&b.height<=end-top?b:rect(node);
+    start=r.top;
+   }
+  }
+  window.scrollBy(0,delta(start,r.bottom,top,end));
+ }
+ adjust();
+ document.fonts.ready.then(()=>requestAnimationFrame(adjust));
+}
 function screenMode(){
  for(const d of main.querySelectorAll('.compare-card > details')){
   d.open=!compact.matches||d.dataset.narrow==='yes'||d.contains(document.activeElement)&&document.activeElement.tagName!=='SUMMARY';
+  if(!compact.matches&&document.activeElement===d.firstElementChild){
+   const counts=d.querySelector('.result-counts .scroll');
+   counts.focus({preventScroll:true});revealTarget(counts);
+  }
  }
 }
 compact.addEventListener('change',screenMode);
+window.addEventListener('resize',()=>{
+ const node=document.activeElement;
+ if(node!==main&&main.contains(node))revealTarget(node);
+});
 function origin(id){
  const snapshot=locations.get(id);
  return snapshot?.decision===stamp?snapshot:null;
@@ -904,15 +943,23 @@ function captureOrigin(link){
  entries.set(activeEntry,current);
  return remember(locations,spot);
 }
-function track(link){
+function track(link,event){
  const target=link.getAttribute('href');
- if(!target?.startsWith('#')||target===location.hash||!current)return;
  const back=link.dataset.restore;
+ if(!target?.startsWith('#')||!current||(!back&&target===location.hash))return;
  const restore=back&&origin(({list:current.trip?.list,study:current.trip?.studyOrigin,
-  result:current.trip?.returnTarget,prior:current.trip?.priorResult})[back]);
- const previous=captureOrigin(link);
+  result:current.trip?.returnTarget,prior:current.trip?.priorResult,catalogue:current.trip?.catalogue})[back]);
+ // A single released definition is the actionable result when leaving via its system.
+ const hit=link.hasAttribute('data-system')&&main.querySelector('#results .list > .row:only-child a');
+ const previous=captureOrigin(hit||link);
  if(back){
   inFlight={target,restore:restore?.url===target?restore:null};
+  if(target===location.hash){
+   // A native link to this fragment would neither navigate nor notify us.
+   event.preventDefault();
+   history.pushState(null,'',target);
+   render();
+  }
   return;
  }
  if(!/^#(field|time|matrix|test|tests|source|resources|links|check|checks|find|missing|reference)(\?|$)/.test(target))return;
@@ -929,26 +976,29 @@ function track(link){
  }
  inFlight={target,trip:Object.keys(trip).length?Object.freeze(trip):null};
 }
+const entryHandle=()=>history.state?.filters||history.state?.journey||history.state?.nav;
+function restoreEntry(handle,view,move){
+ const url=location.hash, saved=!move&&entries.get(handle);
+ if(saved){
+  if(saved.view!==view||saved.url!==url||saved.decision!==stamp)return false;
+  current=saved;
+  return true;
+ }
+ const spot=move?.restore, state=history.state;
+ if(spot===null||!move&&(state?.filters||state?.searchId||state?.journey||state?.fromList))return false;
+ if(spot&&(spot.view!==view||spot.url!==url||spot.decision!==stamp))return false;
+ current=Object.freeze({view,url,decision:stamp,filters:spot?.filters,trip:spot?.trip||move?.trip,spot});
+ activeEntry=remember(entries,current);
+ storeEntry();
+ return true;
+}
 function startRoute(view,requested){
- const move=inFlight?.target===requested?inFlight:null, state=history.state;
+ const move=inFlight?.target===requested?inFlight:null;
  inFlight=null;activeStudy=null;current=null;
  currentResults=ownerResults=noResults;
  main.dataset.currentResults='[]';
- const id=state?.filters||state?.journey||state?.nav;
- const saved=!move&&entries.get(id);
- if(saved&&saved.view===view){
-  current=saved;activeEntry=id;
-  return true;
- }
- if(move?.restore===null||!move&&(state?.filters||state?.searchId))return false;
- const spot=move?.restore;
- if(spot&&(spot.view!==view||spot.url!==location.hash))return false;
- current=Object.freeze({view,filters:spot?.filters,trip:spot?.trip||move?.trip,spot,
-  expired:!move&&(state?.journey||state?.fromList)});
- activeEntry=remember(entries,current);
- const key=Object.values(current.filters||{}).some(Boolean)?'filters':current.trip?'journey':'nav';
- history.replaceState({[key]:activeEntry},'',location.href);
- return true;
+ activeEntry=entryHandle();
+ return restoreEntry(activeEntry,view,move);
 }
 function restoreSpot(){
  const spot=current?.spot;
@@ -971,25 +1021,26 @@ function restoreSpot(){
   if(spot.scroll)a.closest('.scroll')?.scrollTo(...spot.scroll);
   window.scrollTo(0,spot.y);
  }
- else a.scrollIntoView({block:'center'});
+ revealTarget(a);
  return true;
 }
 function trail(){
  const trip=current.trip||{},study=origin(trip.studyOrigin),prior=study&&origin(trip.priorResult);
- const target=origin(trip.returnTarget),list=origin(trip.list);
+ const target=origin(trip.returnTarget),list=origin(trip.list),catalogue=origin(trip.catalogue);
  const label=study&&(trip.topic||trip.steps[trip.step-1]||'Study overview');
  const question=study?'<b>'+e(trip.disease)+' · '+e(label)+'</b>'+text(e(trip.question)):'';
  const menu=study?(trip.menu?detail('Related topics',trip.menu):'<nav class="step-nav" aria-label="Related study steps">'+trip.steps.map((title,i)=>
   '<a href="'+e(study.url+'&step='+(i+1))+'"'+(String(i+1)===trip.step?' aria-current="step"':'')+'>'+e(title)+'</a>').join('')+'</nav>'):'';
  const active=(currentResults.length>1?'<b>Selected comparison · '+num(currentResults.length)+' results</b>':'')+
   currentResults.map(r=>'<p class="small" data-current-result '+resultAttrs(r)+'>Selected result · '+e(resultName(r))+'</p>').join('');
- const back=(id,spot,title,attrs='')=>spot&&spot.url!==location.hash?
+ // The filters and focus may differ even when an edit makes both URLs identical.
+ const back=(id,spot,title,attrs='')=>spot?
   '<a class="chip" data-restore="'+id+'" '+attrs+' href="'+e(spot.url)+'">'+e(title)+'</a>':'';
  const previous=prior?.result&&!currentResults.some(r=>JSON.stringify(r)===JSON.stringify(prior.result));
  const returns=back('study',study,'← Back to '+label)+back('result',target,'Return to comparison')+
-  back('list',list,'← Return to filtered results')+
+  back('list',list,'← Return to filtered results')+back('catalogue',catalogue,'← Return to catalogue')+
   (previous?back('prior',prior,'Previous study result · '+resultName(prior.result),resultAttrs(prior.result)):'');
- const expired=current.expired||trip.studyOrigin&&!study||trip.list&&!list||trip.returnTarget&&!target;
+ const expired=trip.studyOrigin&&!study||trip.list&&!list||trip.returnTarget&&!target||trip.catalogue&&!catalogue;
  return (expired?note('The previous context expired. '+a('Choose a study again','studies')):'')+
   (question||active||returns?'<aside class="trail" aria-label="Current question">'+question+active+menu+links(returns)+'</aside>':'');
 }
@@ -1014,19 +1065,44 @@ function questions(topics){
    '</div>'+tag('Study interpretation')+text(e(s.editorial));
  }
 const diseaseHref=(d,topic='overview')=>href('disease',{d,topic});
+function topicName(t){
+ return e(t.label)+(t.state==='unverified'?' <span class="stop-label">Unverified</span>':'');
+}
 function topicMenu(w,current){
  return '<nav class="topic-menu" aria-label="Disease topics">'+w.topics.map(t=>
-  '<a data-topic="'+e(t.id)+'" href="'+e(diseaseHref(w.key,t.id))+'"'+(t.id===current?' aria-current="page"':'')+'>'+e(t.label)+'</a>').join('')+'</nav>';
+  '<a data-topic="'+e(t.id)+'" href="'+e(diseaseHref(w.key,t.id))+'"'+(t.id===current?' aria-current="page"':'')+'>'+topicName(t)+'</a>').join('')+'</nav>';
 }
 async function diseases(){
- const topics=await load('topics');
- return head('Clinical workspaces','Diseases','Choose a topic or follow a study from its population to its limits.')+
- '<div class="disease-grid">'+topics.map(([id,name,question,steps],i)=>{
-  const available=X.workspaces?.includes(id);
-  return '<article><h2>'+glyph(i)+(available?'<a href="'+e(diseaseHref(id))+'">'+e(name)+'</a>':e(name))+'</h2>'+
-   (available?links(chip('Open overview','disease',{d:id,topic:'overview'})):small('Independent topics unverified'))+
-   small(steps.map(x=>e(x[1])).join(' · '))+text(a(question,'studies',{study:id}))+'</article>';
- }).join('')+'</div>';
+ const topics=await load('topics'), index=X.workspaces?.length?await load('topic-index'):[];
+ const jumps=topics.map(([id,name])=>'<button type="button" data-jump="'+e(id)+'">'+e(name)+'</button>');
+ const cards=topics.map(([id,name,question,steps],i)=>{
+  const worked='<div class="worked-link"><b>Worked study</b>'+a(question,'studies',{study:id})+'</div>';
+  if(!X.workspaces?.includes(id))return '<article data-index="'+e(id)+'"><h2 tabindex="-1">'+e(name)+'</h2>'+small('Independent topics unverified')+worked+'</article>';
+  const [,revision,items]=find(index,x=>x[0]===id);
+  if(revision!==X.identity[2]||new Set(items.map(x=>x[0])).size!==items.length||items[0][0]!=='overview')throw Error();
+  const choice=([key,label,state])=>{
+   if(!['guide','unverified'].includes(state))throw Error();
+   return '<a data-choice="'+e(key)+'" data-state="'+state+'" href="'+e(diseaseHref(id,key))+'">'+
+    (key==='overview'?e(name):topicName({label,state}))+'</a>';
+  };
+  const rest=items.slice(1),order=steps.map(s=>s[0]);
+  const first=rest.filter(t=>order.includes(t[0])&&t[2]==='guide')
+   .sort((a,b)=>order.indexOf(a[0])-order.indexOf(b[0])).slice(0,4);
+  const extra=rest.filter(t=>!first.includes(t));
+  return '<article data-index="'+e(id)+'"><h2>'+glyph(i)+choice(items[0])+'</h2>'+
+   '<div class="direct-topics">'+first.map(choice).join('')+'</div>'+
+   (extra.length?'<details data-context="'+e(id)+'"'+(innerWidth>=960?' open':'')+'><summary>All '+e(name)+' topics</summary>'+
+    extra.map(choice).join('')+'</details>':'')+worked+'</article>';
+ });
+ return {html:head('Clinical workspaces','Diseases','Choose a topic or follow a worked study. Unverified topics explain what needs review.')+
+  '<div class="workspace-jumps">'+jumps.join('')+'</div><div class="disease-grid">'+cards.join('')+'</div>',
+  bind(){
+   const cards=[...main.querySelectorAll('[data-index]')];
+   for(const button of main.querySelectorAll('[data-jump]'))button.onclick=()=>{
+    const heading=cards.find(x=>x.dataset.index===button.dataset.jump).querySelector('h2 a,h2[tabindex]');
+    heading.focus({preventScroll:true});heading.scrollIntoView({block:'center'});
+   };
+  }};
 }
 async function disease(params){
  const key=params.get('d'),id=params.get('topic')??'overview';
@@ -1035,7 +1111,7 @@ async function disease(params){
  if(w.key!==key||w.revision!==X.identity[2]||w.withdrawn!==false||w.expiry||w.status!=='private-review')throw Error();
  const t=find(w.topics,x=>x.id===id),g=find(await load('guides'),x=>x.key===key);
  const step=slug=>find(g.steps,s=>s.id===slug);
- const label=x=>'<a class="chip" href="'+e(diseaseHref(key,x.id))+'">'+e(x.label)+'</a>';
+ const label=x=>'<a class="chip" href="'+e(diseaseHref(key,x.id))+'">'+topicName(x)+'</a>';
  const related=t.related.map(a=>label(find(w.topics,x=>x.id===a)));
  const menu=topicMenu(w,id);
  let top='<section data-workspace="'+e(key)+'">'+head('Disease workspace',g.disease+' · '+t.label)+menu+
@@ -1046,7 +1122,7 @@ async function disease(params){
   top+=tag('Unverified')+text(e(t.limit))+small('No verified mapping for this question. Population and observation unit remain unresolved.');
  }else{
   const s=step(t.step),overview=id==='overview',calendar=id==='coverage';
-  const actions=overview?g.steps.flatMap(x=>x.links.filter(l=>l.descriptor||l.pair)):calendar?[]:s.links;
+  const actions=overview||calendar?[]:s.links;
   const src=await load('sources');
   const scope=overview||calendar?g.steps:[step(w.population),s];
   const names=unique(scope.flatMap(x=>x.links),'source');
@@ -1057,7 +1133,7 @@ async function disease(params){
    return row(sourceLink(name),e(channel.row_grain||'Confirm what one record represents')+' · '+
     (p?plain(p.denominator)+' · '+num(p.eligible)+' eligible source records · '+num(p.people)+' people':'Population unverified'));
   });
-  const primary=actions.map(l=>'<a class="chip" href="'+e(studyRoute(l))+'">'+e(l.label)+' →</a>');
+  const primary=overview?related:actions.map(l=>'<a class="chip" href="'+e(studyRoute(l))+'">'+e(l.label)+' →</a>');
   if(calendar)primary.push(chip('Global calendar · All sources','matrix'));
   top+=tag('Verification needed')+text(e(t.limit))+small('Scope · '+(names.length?names.map(e).join(' · '):'See the source assessment')+
     '. Each source has its own population. Whole-source counts cannot define a disease cohort.')+
@@ -1071,19 +1147,20 @@ async function disease(params){
  const review=t.evidenceNeeded?'<div class="next-review">'+small('<b>Evidence needed</b> · '+e(t.evidenceNeeded))+
   small('<b>Next review · '+e(t.reviewer)+'</b> · '+e(t.reviewerQuestion))+'</div>':small('<b>Next review · '+e(t.reviewer)+'</b>');
  return {html:top+review+'</article>'+
-  '<div class="related"><b>Related topics</b>'+links(...related)+'</div>'+body+'</section>',
+  (id==='overview'?'':'<div class="related"><b>Related topics</b>'+links(...related)+'</div>')+body+'</section>',
   bind(){activeStudy={question:t.question,disease:g.disease,steps:[t.label],menu,topic:t.label}}};
 }
 function quickSearch(){
  return '<form id="quick" role="search"><label class="sr" for="home-query">Search clinical terms and exact names</label><input id="home-query" type="search" autocomplete="off" spellcheck="false" maxlength="160" placeholder="Term, code, source or field" aria-describedby="search-privacy"><button>Search</button></form>'+
   '<p id="search-privacy" class="small">English or Danish · Clinical terms only. Keep personal details out of searches.</p>';
 }
-function searchFor(value){
+function searchFor(value,anchor){
+ if(anchor)inFlight={target:'#find',trip:Object.freeze({catalogue:captureOrigin(anchor)})};
  history.pushState(null,'','#find');
  const loading=render(value),request=epoch;
  loading.then(()=>{if(request===epoch)$('#query')?.focus()});
 }
-const exploreLinks=()=>links(chip('Data landscape','landscape'),chip('Global calendar · Coverage over time','matrix'),chip('Relationships','links'));
+const exploreLinks=(here=false)=>links(here?'<button type="button" class="chip" data-jump-catalogue>Browse the catalogue</button>':chip('Data landscape','landscape'),chip('Global calendar · Coverage over time','matrix'),chip('Relationships','links'));
 function domains(data){
  if(P.domainMenu)return '<div class="domains">'+P.domainMenu.map(([url,label,term])=>{
   if(term?url!=='#find':!/^DALYCARE_clinical[.]html#[a-z/-]+$/.test(url))throw Error();
@@ -1096,12 +1173,12 @@ function catalogue(data){
  const byName=new Map(data.rows.map(x=>[x.source_name,x]));
  const domains=[...new Set(data.resources.map(r=>r.domain))].sort();
  const html='<section class="atlas-catalogue"><h2>Browse the data landscape</h2>'+
-  '<div class="toolbar"><label>Research use, source or field<input id="catalogue-filter" type="search" autocomplete="off" spellcheck="false" maxlength="160" aria-controls="catalogue-results"></label>'+
+  '<div class="toolbar"><label>Filter datasets and fields<input id="catalogue-filter" type="search" autocomplete="off" spellcheck="false" maxlength="160" aria-controls="catalogue-results"></label>'+
   '<label>Domain<select id="catalogue-domain" aria-controls="catalogue-results"><option value="">All domains</option>'+
   domains.filter(Boolean).map(d=>`<option value="${e(d)}">${e(d)}</option>`).join('')+
-  '</select></label><button type="button" id="catalogue-clear">Clear</button></div>'+
+  '</select></label><button type="button" id="catalogue-clear">Clear filters</button></div>'+
   small('Use clinical terms or an exact source.field. Search terms aid discovery only. Sources can overlap. Do not add people across entries.')+
-  '<p id="catalogue-status" role="status"></p><div class="domain-list" id="catalogue-results"></div></section>';
+  '<p id="catalogue-status" role="status"></p><div id="catalogue-handoff" hidden><a class="chip" href="#find" data-search-tests>Search tests and definitions</a></div><div class="domain-list" id="catalogue-results"></div></section>';
  function sourceCard(name,fields){
   const v=byName.get(name),p=data.populations[name];
   if(!v)return small('Resource reference only. Confirm its source.');
@@ -1118,9 +1195,16 @@ function catalogue(data){
  }
  return {html,bind(){
   const input=$('#catalogue-filter'),select=$('#catalogue-domain'),out=$('#catalogue-results'),status=$('#catalogue-status');
+  const handoff=$('#catalogue-handoff'),jump=$('[data-jump-catalogue]');
+  if(jump)jump.onclick=()=>{input.focus({preventScroll:true});input.scrollIntoView({block:'center'})};
+  $('[data-search-tests]').onclick=event=>{
+   event.preventDefault();
+   if(!handoff.hidden&&input.value.trim())searchFor(input.value.trim(),event.currentTarget);
+  };
   input.value=recallView('catalogue');select.value=recallView('catalogue-domain');
   let generation=0;
   async function show(){
+   handoff.hidden=true;
    const run=++generation,raw=input.value.trim(),match=matcher(raw);
    // The catalogue is usable before the optional vocabulary loads. A delayed
    // completion cannot replace a newer query or take focus after a return.
@@ -1151,7 +1235,8 @@ function catalogue(data){
    }
    const results=data.resources.filter(r=>(!select.value||r.domain===select.value)&&
     (r.sources.split(' | ').some(s=>hits.has(s))||!scoped.length&&match(norm([r.label,r.domain,r.role,r.id,r.row_grain,r.sources].join(' ')))));
-   status.textContent=results.length?num(results.length)+(results.length===1?' resource':' resources · Choose a resource to inspect.'):'No matching resources. Check the domain or clear the filters.';
+   status.textContent=results.length?num(results.length)+(results.length===1?' resource':' resources · Choose a resource to inspect.'):'No matching datasets or fields. Check the domain or search tests separately.';
+   handoff.hidden=!!results.length||!raw;
    const expand=raw&&results.length===1?' open':'';
    out.innerHTML=domains.map(d=>{
     const group=results.filter(r=>r.domain===d);
@@ -1174,13 +1259,13 @@ function catalogue(data){
 async function landscape(){
  const data=await load('sources'),cat=catalogue(data);
  return {html:head('Data landscape','Explore clinical data','Start with a domain or inspect a resource in the catalogue.')+
-  domains(data)+exploreLinks()+links(chip('Tests & vitals','tests'),chip('Time & place','time'),chip('Registry review','review'),chip('Full terminology','reference'))+cat.html,bind:cat.bind};
+  domains(data)+small('Opening a separate clinical page may end your filtered session. Use Back to return or reselect if the session expires.')+exploreLinks(true)+links(chip('Tests & vitals','tests'),chip('Time & place','time'),chip('Registry review','review'),chip('Full terminology','reference'))+cat.html,bind:cat.bind};
 }
 async function home(){
  const [topics,data]=await Promise.all([load('topics'),load('sources')]);
  const cat=catalogue(data);
  const html='<section class="welcome"><p class="kicker">Clinical research · Feasibility</p><h1>Explore the '+e(P.title.replace(/\s+atlas$/i,''))+' data</h1>'+quickSearch()+'</section>'+
-  '<section class="starts"><h2>What would you like to study?</h2>'+questions(topics)+'</section>'+
+  '<section class="starts"><h2>What would you like to study?</h2>'+questions(topics)+a('Browse disease topics','diseases',{},'browse-topics')+'</section>'+
   '<section class="starts"><h2>Explore by clinical domain</h2>'+domains(data)+'</section>'+
   '<div class="overview">'+exploreLinks()+a('Try a fictional example →','practice')+'</div>'+cat.html+
   ($('#previous-tools')?detail('Earlier tools and saved study routes',$('#previous-tools').innerHTML):'');
@@ -1234,6 +1319,7 @@ async function matrix(params){
     years.map(y=>`<th scope="col" role="columnheader" id="year-${y}">${y}</th>`).join('')+
     '</tr></thead><tbody role="rowgroup">'+entries.join('')+'</tbody></table></div>':'';
   }
+  calendar.addEventListener('focusin',ev=>revealTarget(ev.target));
   calendar.onkeydown=ev=>{
    const cell=ev.target.closest('td');
    if(!cell||ev.altKey||ev.ctrlKey||ev.metaKey)return;
@@ -1244,7 +1330,7 @@ async function matrix(params){
    ev.preventDefault();
    next.parentElement.querySelector('td[tabindex="0"]').tabIndex=-1;
    next.tabIndex=0;
-   next.focus({preventScroll:true});next.scrollIntoView({block:'center',inline:'center'});
+   next.focus({preventScroll:true});
   };
   filter.oninput=()=>{saveView('calendar',filter.value);show()};show();
  }};
@@ -1269,7 +1355,8 @@ async function render(query){
   if(!restored){
    main.innerHTML=head('Previous selection','Selection expired. Choose the filters again.')+
     '<button type="button" data-reselect>Choose filters</button>';
-   $('[data-reselect]').onclick=()=>{history.replaceState(null,'',href(view));render()};
+   const restart=['field','test','check','missing','source','disease'].includes(view)?'find':view;
+   $('[data-reselect]').onclick=()=>{history.replaceState(null,'',href(restart));render()};
    main.dataset.ready='expired';
    document.title='Selection expired · '+P.title;
    main.focus();return;
@@ -1297,14 +1384,23 @@ async function render(query){
 main.addEventListener('click',ev=>{
  const l=ev.target.closest('a');
  if(l?.hash.startsWith('#reference?q='))referenceOpen=true;
- if(l&&!ev.ctrlKey&&!ev.metaKey&&!ev.shiftKey&&!ev.defaultPrevented)track(l);
+ if(l&&!ev.ctrlKey&&!ev.metaKey&&!ev.shiftKey&&!ev.defaultPrevented)track(l,ev);
 });
 $('#home').href=P.dictionary?P.home:'#home';$('#home span').textContent=/atlas$/i.test(P.title)?P.title:P.title+' Atlas';
 $('#release').textContent='Reader '+X.identity[2]+' · Offline';
 $('#provenance').textContent='Run '+X.identity[0]+' · Build '+X.identity[1]+' · Reader '+X.identity[2];
 $('header nav').innerHTML=Object.entries(tabs).map(([v,t])=>v==='home'&&P.dictionary?'<a href="'+e(P.home)+'">Home</a>':a(t,v)).join('')+a('Search','find');
 $('.skip').onclick=ev=>{ev.preventDefault();main.focus();main.scrollIntoView()};
-window.addEventListener('hashchange',render);
+// A traversal can emit both events or just popstate when only the handle changes.
+// Fresh fragments have no handle until startRoute allocates one.
+function routeChanged(event){
+ const handle=entryHandle();
+ if(event.type==='popstate'&&!handle)return;
+ if(handle&&handle===activeEntry&&(!current||current.url===location.hash))return;
+ render();
+}
+window.addEventListener('popstate',routeChanged);
+window.addEventListener('hashchange',routeChanged);
 render();
 
 })();

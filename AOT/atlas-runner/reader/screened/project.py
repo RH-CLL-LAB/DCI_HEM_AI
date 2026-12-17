@@ -159,6 +159,11 @@ def project(t, site, profile, guides, help_text, synonyms, *, workspaces=(), dec
     send("guides",guides)
     for w in workspaces:
         send("workspace-"+w["key"], w)
+    if workspaces:
+        # Keep the clinical directory out of the landing and search payloads.
+        send("topic-index", [[w["key"], w["revision"],
+              [[t["id"], t["label"], t["state"]] for t in w["topics"]]]
+              for w in workspaces])
     send("help",help_text)
     by_source = {f:group(t[f],"table_name") for f in (
         "atlas_temporal_coverage_years","atlas_spatial_region_counts","atlas_temporal_coverage",

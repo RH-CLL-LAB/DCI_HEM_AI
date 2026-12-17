@@ -73,6 +73,37 @@ def verify_tree(site, name="reader-manifest.json", pin=None):
     files = sorted(manifest["files"], key=lambda row: row["path"])
     require(len({x["path"].casefold() for x in files}) == len(files), "Duplicate paths")
     require(files == inventory(site, (name,)), "Site inventory or digest mismatch")
+    if name == "reader-manifest.json" and (
+            set(manifest) & {"decision", "release_state", "disclosure_hold", "review_only", "schema_version",
+                             "reader_revision"} or (site/"explore.html").is_file()):
+        decision = manifest.get("decision")
+        require(type(decision) is dict and "decision_sha256" in decision, "Missing reader decision")
+        core = {k:v for k,v in decision.items() if k != "decision_sha256"}
+        require(sha256(encode(core).encode()).hexdigest() == decision["decision_sha256"]
+                and manifest.get("revision", manifest.get("reader_revision")) == decision.get("revision")
+                and all(manifest.get(k) and manifest[k] == decision.get(col)
+                        for k,col in (("run_id","run"), ("build_id","build"), ("input_sha256","input_sha256"),
+                                      ("profile_sha256","profile_sha256"))), "Unbound reader decision")
+        catalog = json.loads((site/"catalogue.json").read_bytes())
+        raw = (site/"reader-index.js").read_text(encoding="utf-8")
+        index = json.loads(raw.removeprefix("window.evidenceIndex=").removesuffix(";\n"))
+        require(encode(catalog.get("decision")) == encode(index.get("decision")) == encode(decision)
+                and isinstance(decision, dict) and decision.get("state") in
+                ("approved", "unresolved", "review_only", "held"), "Conflicting package decision")
+        state = decision["state"]
+        require(catalog.get("use", {}).get("default_retrieval") ==
+                ("metadata" if state == "approved" else "abstain"), "Inconsistent lookup decision")
+        if state != "approved" and "schema_version" in manifest:
+            instructions = site/"OPERATING.txt"
+            require(instructions.is_file() and instructions.read_text(encoding="utf-8").splitlines() ==
+                    ["Private review only. Do not copy, print, host or distribute.",
+                     "The original files stay under separate review. Check reader-manifest.json before use.",
+                     "Decision " + state + "  " + decision["decision_sha256"]],
+                    "Inconsistent instructions and decision")
+        for item in (manifest, catalog, decision):
+            require(item.get("review_only") is (state != "approved") and
+                    item.get("disclosure_hold") is (state == "held") and
+                    (item is decision or item.get("release_state") == state), "Inconsistent release decision")
     return manifest
 
 
