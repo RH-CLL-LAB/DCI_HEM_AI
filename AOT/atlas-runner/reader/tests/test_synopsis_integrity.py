@@ -9,6 +9,7 @@ from test_contract import Lookup, VERSION, approved, key_for, load
 from test_coverage_integrity import STATUS, REGIONS, labels
 from test_failed_coverage import empty
 from test_interop import coverage
+from test_recording_limits import ACCEPT, CONFLICT, build_decision, visible_year
 
 
 def example(kind):
@@ -34,6 +35,40 @@ def example(kind):
 
 
 class SynopsisIntegrity(unittest.TestCase):
+    def test_only_complete_same_rule_partitions_constrain_visible_years(self):
+        matching = visible_year('2012')
+        subset = deepcopy(matching)
+        first = subset['aggregate-products'][-1]
+        first.update(record_count=80, person_count=40, repeated=40, share_of_eligible='0.5')
+        subset['aggregate-products'].append(dict(first, group_value='2013'))
+        incomplete = deepcopy(subset)
+        incomplete['aggregate-products'].pop()
+        withheld = visible_year('2014')
+        withheld['collection-outcomes'][-1]['screen'] = 'withheld'
+        withheld['aggregate-products'].pop()
+        for label, rows, expected in [
+                ('matching', matching, ACCEPT), ('proper subset', subset, ACCEPT),
+                ('withheld annual', withheld, ACCEPT),
+                ('incomplete annual', incomplete, (('reject', 'Incomplete record partition'),) * 2),
+                ('unsupported', visible_year('2014'), CONFLICT)]:
+            for review, result in zip((False, True), expected):
+                with self.subTest(case=label, review=review):
+                    self.assertEqual(build_decision(rows, review), result)
+        valid = load(subset)
+        table = 'source-evidence'
+        key = key_for(table, valid[table][0])
+        self.assertEqual(approved(valid).resolve(table, key, 'years_released', **VERSION)['value'], '2012')
+        invalid = deepcopy(valid)
+        invalid[table][0]['years_released'] = '2014'
+        invalid['atlas_temporal_coverage_years'][0]['year'] = '2014'
+        self.assertEqual(Lookup(invalid).resolve(table, key, 'years_released', **VERSION)['decision'], 'abstain')
+        with self.assertRaisesRegex(ValueError, 'annual'):
+            approved(invalid).resolve(table, key, 'years_released', **VERSION)
+        incomplete = deepcopy(valid)
+        incomplete['aggregate-products'].pop()
+        with self.assertRaisesRegex(ValueError, 'Incomplete annual record partition'):
+            approved(incomplete).resolve(table, key, 'years_released', **VERSION)
+
     def check_build(self, rows, valid):
         for review_only in (False, True):
             with self.subTest(review_only=review_only), tempfile.TemporaryDirectory() as work:

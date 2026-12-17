@@ -395,6 +395,10 @@ class ScreenedEvidenceTests(unittest.TestCase):
             self.check()
 
     def test_nested_repeater_margins(self):
+        # This fixture deliberately includes whitespace-only values. The text
+        # parser can classify these as missing even when the field profiler
+        # counts them. Isolate repeater margins from unknown-type review.
+        self.rows["field-evidence"][0]["column_type"] = "text"
         self.rows["test-coverage"] = []
         self.rows["source-populations"][0]["repeated"] = 50
         base = self.rows["aggregate-products"][:]

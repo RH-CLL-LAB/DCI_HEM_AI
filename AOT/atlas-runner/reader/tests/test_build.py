@@ -160,13 +160,13 @@ class StandaloneTests(unittest.TestCase):
         self.assertEqual(manifest["input_sha256"], self.inputs["input_sha256"])
         self.assertLessEqual(manifest["opening_bytes"], 524288)
         web = ROOT / "web"
-        for part in ("layout.html", "base.css", "media.css", "bootstrap.js", "reader.js"):
+        for part in ("layout.html", "base.css", "media.css", "landscape.css", "routes.js", "bootstrap.js", "reader.js"):
             self.assertEqual(manifest["source_sha256"]["web/" + part], package.digest(web / part))
             self.assertFalse((self.site / part).exists())
         self.assertEqual((self.site / "explore.js").read_bytes(),
-                         (web / "bootstrap.js").read_bytes() + (web / "reader.js").read_bytes())
+                         (web / "routes.js").read_bytes() + (web / "bootstrap.js").read_bytes() + (web / "reader.js").read_bytes())
         self.assertEqual((self.site / "explore.css").read_bytes(),
-                         (web / "base.css").read_bytes() + (web / "media.css").read_bytes())
+                         (web / "base.css").read_bytes() + (web / "media.css").read_bytes() + (web / "landscape.css").read_bytes())
         page = (self.site / "explore.html").read_text(encoding="utf-8")
         self.assertEqual(page, build.DOCUMENT_HEAD + build.body_start(manifest["decision"]).decode() +
                          (web / "layout.html").read_text(encoding="utf-8") + "</body></html>\n")

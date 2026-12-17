@@ -158,16 +158,26 @@ def build_sample(base, rows):
     return site
 
 
-def browser(site, route):
+def browser(site, route, *, query=""):
     with tempfile.TemporaryDirectory(dir=site.parent) as profile:
         command = [os.environ["READER_TEST_CHROME"], "--headless=new", "--no-first-run",
                    "--no-default-browser-check", "--disable-sync", "--disable-background-networking",
                    "--disable-component-update", "--host-resolver-rules=MAP * ~NOTFOUND", "--no-proxy-server",
                    "--disable-gpu", "--user-data-dir=" + profile, "--virtual-time-budget=3000", "--dump-dom",
-                   (site / "explore.html").as_uri() + "#" + route]
+                   (site / "explore.html").as_uri() + ("?" + query if query else "") + "#" + route]
         result = subprocess.run(command, capture_output=True, timeout=40, check=True,
                                 creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
     return result.stdout.decode("utf-8")
+
+
+def result_links(site, **query):
+    results = browser(site, "tests?" + urlencode(query)).split('id="results">', 1)[1]
+    return [html.unescape(s) for s in re.findall(r'href="#(test\?[^"]+)"', results)]
+
+
+def decision(site):
+    script = (site / "reader-index.js").read_text(encoding="utf-8")
+    return json.loads(script.removeprefix("window.evidenceIndex=").removesuffix(";\n"))["decision"]["decision_sha256"]
 
 
 class OwnerTests(unittest.TestCase):
@@ -185,9 +195,13 @@ class OwnerTests(unittest.TestCase):
         script = (self.site / "reader-index.js").read_text(encoding="utf-8")
         index = json.loads(script.removeprefix("window.evidenceIndex=").removesuffix(";\n"))
         jobs = part("job-list")
+        sets = part("owner-sets")
+        self.assertEqual(len({json.dumps(s) for s in sets}),len(sets))
         actual = []
         for name in index["tests"]:
-            for code, _, _, ids, classes, metrics, *_ in part(name):
+            for code, _, _, key, _, _ in part(name):
+                self.assertIn(key,range(len(sets)))
+                ids, classes, metrics = sets[key]
                 for i, group, metric in zip(ids, classes, metrics, strict=True):
                     actual.append((jobs[i]["source"], jobs[i]["field"], code,
                                    index["testClasses"][group], index["testMetrics"][metric]))
@@ -203,7 +217,8 @@ class OwnerTests(unittest.TestCase):
             rows = percentage_rows({"Dawn":50_000_000, "Dusk":10_000_000_000},
                                    {"Dawn":125_005, "Dusk":5_000_000_000}, 125_000)
             site = build_sample(Path(tmp), rows)
-            dom = browser(site, "test?code=X03&source=Dawn&field=Rise")
+            fresh, = result_links(site, q="X03", source="Dawn")
+            dom = browser(site, fresh)
             first = dom.split('data-owner="selected"',1)[1].split('</section>',1)[0]
             self.assertIn("Positive, below display precision", first)
             self.assertNotIn(">0%</td>", first)
@@ -222,35 +237,38 @@ class OwnerTests(unittest.TestCase):
 
     @unittest.skipUnless(os.environ.get("READER_TEST_CHROME"), "Set READER_TEST_CHROME for synthetic browser checks")
     def test_both_directions_in_browser(self):
-        def result_links(**query):
-            dom = browser(self.site, "tests?" + urlencode(query))
-            self.assertIn('data-ready="tests"', dom)
-            results = dom.split('id="results">', 1)[1]
-            return [dict(parse_qsl(html.unescape(s))) for s in re.findall(r'href="#test\?([^"]+)"', results)]
+        stamp = decision(self.site)
+
+        def arguments(**query):
+            return [dict(parse_qsl(s.split("?", 1)[1], keep_blank_values=True)) for s in result_links(self.site, **query)]
 
         for src, codes in BREAKDOWNS.items():
             for metric in ("frequency", "scope", "year"):
                 with self.subTest(source=src, metric=metric):
-                    expected = [dict(code=code, source=src, field=FIELDS[src], metric=metric)
+                    expected = [dict(code=code, source=src, field=FIELDS[src], metric=metric, decision=stamp)
                                 for code,value in codes.items() if value == metric]
                     actual = []
                     for start in range(0, len(expected), 20):
-                        actual.extend(result_links(source=src, metric=metric, start=start))
+                        actual.extend(arguments(source=src, metric=metric, start=start))
                     self.assertEqual(actual, expected)
-            self.assertEqual(result_links(source=src, local=CLASSES["Dawn" if src=="Dusk" else "Dusk"]), [])
-        self.assertEqual(result_links(source="Dawn", metric="year", q="X01"), [])
-        self.assertEqual(result_links(source="Dusk", metric="frequency", q="X01"), [])
-        self.assertEqual(result_links(source="Dawn", field="Set"), [])
-        self.assertEqual(result_links(source="Dawn", field="RiseAlternate"), [])
-        self.assertEqual(result_links(source="Dusk", q="X02"), [dict(source="Dusk", field="Set", code="X02")])
-        selected = browser(self.site, "test?code=X01&source=Dusk&field=Set&metric=year")
+            self.assertEqual(arguments(source=src, local=CLASSES["Dawn" if src=="Dusk" else "Dusk"]), [])
+        self.assertEqual(arguments(source="Dawn", metric="year", q="X01"), [])
+        self.assertEqual(arguments(source="Dusk", metric="frequency", q="X01"), [])
+        self.assertEqual(arguments(source="Dawn", field="Set"), [])
+        self.assertEqual(arguments(source="Dawn", field="RiseAlternate"), [])
+        self.assertEqual(arguments(source="Dusk", q="X02"),
+                         [dict(source="Dusk", field="Set", code="X02", metric="", decision=stamp)])
+        fresh, = result_links(self.site, q="X01", source="Dusk", metric="year")
+        selected = browser(self.site, fresh)
         self.assertIn('data-ready="test"', selected)
         first = selected.split('data-owner="',1)[1].split('</section>',1)[0]
         self.assertIn('selected" data-code="X01" data-source="Dusk" data-field="Set" data-metric="year"', first)
         self.assertIn("Independent breakdown · year", first)
         self.assertNotIn("Independent breakdown · frequency", first)
-        wrong = browser(self.site, "test?code=X01&source=Dusk&field=Set&metric=frequency")
+        wrong = browser(self.site, fresh.replace("metric=year", "metric=frequency"))
         self.assertIn('data-ready="error"', wrong)
+        old = browser(self.site, "test?code=X01&source=Dusk&field=Set&metric=year")
+        self.assertIn('data-ready="error"', old)
 
     @unittest.skipUnless(os.environ.get("READER_TEST_CHROME"), "Set READER_TEST_CHROME for synthetic browser checks")
     def test_release_states_and_fields(self):

@@ -12,10 +12,12 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 REQUIRED = {
     "reader/tests/test_workspace.py": 6,
-    "reader/tests/test_guide_claims.py": 3,
-    "reader/tests/test_recording_limits.py": 6,
-    "reader/tests/test_synopsis_integrity.py": 3,
-    "reader/tests/test_stable_navigation.py": 5,
+    "reader/tests/test_landscape.py": 8,
+    "reader/tests/test_guide_claims.py": 9,
+    "reader/tests/test_recording_limits.py": 11,
+    "reader/tests/test_registry_capacity.py": 7,
+    "reader/tests/test_synopsis_integrity.py": 4,
+    "reader/tests/test_stable_navigation.py": 14,
     "reader/tests/test_navigation.py": 3,
     "reader/tests/test_consistency.py": 8,
     "reader/tests/test_discovery.py": 4,

@@ -255,14 +255,22 @@ Optional top-level properties
                   Use one array of approved search terms per exact identity.
   help            Object with manual and onboarding plain-text strings.
                   Blank lines separate sections. Both have built-in defaults.
-  guides          Array of worked designs. Each entry supplies key, title,
-                  question and steps. Keys use lowercase letters, digits and
-                  hyphens. Steps contain heading, body, citations as an array
-                  of plain-text references, and links as an array of objects.
-                  Every link has a label and one destination, either pair,
-                  descriptor, source, or source with field. Links must resolve
-                  in this screened return. Review all claims and citations
-                  independently before using them.
+  guides          Worked designs have key, title, question and steps. For
+                  typed evidence use integer schema 2. Call compile_step
+                  with id, heading, tab, links, kind, ordered slots and
+                  editorial text. Selectors identify the product, full key,
+                  column and optional category. Use kind evidence only
+                  with supported facts. The compiler generates each full
+                  sentence and its citation together. Proposals take no
+                  slots. Editorial interpretation requires separate review.
+                  Historical untyped notes do not receive an evidence badge.
+                  Every link requires a label and a precise local target
+                  (pair, descriptor, source, or source and field).
+
+A saved single result names code, source, field, metric and build decision.
+Availability uses an explicit empty metric. Choose the exact result again
+when opening older selections without that information. A descriptor alone
+opens the current comparison with no preselection. Searches stay in memory.
 
 Joint support checks
 --------------------

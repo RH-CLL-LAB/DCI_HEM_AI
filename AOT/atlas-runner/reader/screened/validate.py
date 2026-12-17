@@ -345,7 +345,101 @@ def _prior_margins(populations, prior, k):
             _safe(k, old[key], abs(old[key] - int(current[key])))
 
 
-def _registry(data, k, fields, populations, vocabulary):
+_REGISTRY_NULL_ONLY = {"smallint", "integer", "bigint", "boolean"}
+_REGISTRY_RECORDED = _REGISTRY_NULL_ONLY | {"text", "character", "character varying", "varchar", "char"}
+# A floating NaN can survive SQL text conversion but count as missing to
+# a streaming field profiler. It is still one scalar per stored record.
+_REGISTRY_SCALAR = _REGISTRY_RECORDED | {"real", "numeric", "double precision"}
+
+
+def _registry_policy(policy, data, fields, summaries):
+    """Bind optional, independently reviewed primary SQL NULL semantics.
+
+    The settings pin covers the review, including the exact producer and
+    collection configuration. Neither a CSV checksum alone nor a form code
+    proves that the parser has no extra missing tokens.
+    """
+    if policy is None:
+        return frozenset()
+    reason = "Invalid registry missingness policy"
+    collection = data["rebuild-contract"]["collection"]
+    hashes = {"software_sha256", "configuration_sha256"}
+    require(type(policy) is dict and policy.keys() == {"version", "fields", *hashes}
+            and policy["version"] == "registry-v2-sql-null-v1"
+            and all(policy[name] == collection[name] for name in hashes)
+            and type(policy["fields"]) is list and 0 < len(policy["fields"]) <= len(summaries), reason)
+    reviewed = set()
+    for rule in policy["fields"]:
+        require(type(rule) is dict and rule.keys() == {"table_name", "source_column", "column_type", "policy_checksum"}
+                and all(type(value) is str for value in rule.values()), reason)
+        key = rule["table_name"], rule["source_column"]
+        require(key in fields and key in summaries and key not in reviewed, reason)
+        field, summary = fields[key], summaries[key]
+        require(field["column_type"] == rule["column_type"] in _REGISTRY_NULL_ONLY
+                and field["profile_mode"] == "summary" and field["record_scope"] == "source_rows"
+                and field["availability_privacy_status"] == "screened_counts"
+                and summary["kind"] == "categorical" and summary["policy_version"] == "registry-summary-v2"
+                and summary["summary_method"] == "complete_reviewed_recorded_codes"
+                and summary["policy_checksum"] == rule["policy_checksum"] and _HEX.fullmatch(rule["policy_checksum"])
+                and summary["denominator_n"], reason)
+        reviewed.add(key)
+    return frozenset(reviewed)
+
+
+def registry_support(summary, field, population, policy) -> str:
+    """Check released margins of a validated v2 scalar and direct v1 population.
+
+    The v2 CSV has no row-level run identity. Its binding to this snapshot
+    requires the verified archive, manifest, contracts and exact field key.
+    Pass only the reviewed keys from _registry_policy or None. Unresolved
+    means at least one comparison lacks proof, even if another bound ran.
+    """
+    if summary["summary_status"] in {"withheld_privacy", "needs_unit_evidence", "field_absent"}:
+        return "not_released"
+    key = summary["table_name"], summary["source_column"]
+    if not (field and population and key == (field["source_name"], field["column_name"])
+            and summary["contract_version"] == "registry-summary-v2" and summary["collection_status"] == "complete"
+            and summary["count_basis"] == "distinct_people_one_unambiguous_value_per_field"
+            and population["contract"] == "atlas-return-v1" and population["table_name"] == key[0]
+            and all(field[k] and field[k] == population[k] for k in _RUN)
+            and population["route"] == "direct" and population["denominator"] == "whole_source"
+            and field["key_status"] == "direct_whole_source_aggregate_counts_only"
+            and not field["alias_of"] and field["record_scope"] in {"", "source_rows"}
+            and field["measurement_basis"] == "source_records"
+            and field["denominator"] == "stored_source_rows_including_repeats"
+            and field["n_rows"] == population["records"] == population["eligible"]
+            and population["excluded"] == "0"):
+        return "unresolved"
+    require(summary["denominator_n"] == population["people"], "Registry denominator mismatch")
+    kind = field["column_type"].lower()
+    if kind not in _REGISTRY_SCALAR:
+        return "unresolved"
+    # Conflicting means more than one distinct nonmissing canonical token
+    # for the same key. No field availability count is needed for this test.
+    conflict = _count(summary["n_conflicting"])
+    repeated = _count(population["repeated"])
+    require(conflict <= repeated, "Insufficient repeated people for registry conflicts")
+    if field["availability_privacy_status"] != "screened_counts":
+        return "not_released"
+    if kind not in _REGISTRY_RECORDED:
+        return "unresolved"
+    nonmissing = _count(summary["n_valid"]) + _count(summary["n_unrecognised"]) + conflict
+    available = _count(field["n_available"])
+    require(nonmissing + conflict <= available, "Insufficient available field records for registry values")
+    if not policy or key not in policy:
+        return "unresolved"
+    # Under identical predicates, each missing person needs a missing row.
+    # Each repeater beyond the nonmissing population needs a second one.
+    # If all people are missing, no available row has a possible owner.
+    missing_people = _count(summary["n_missing"])
+    missing_rows = _count(field["n_missing"])
+    require(missing_rows >= missing_people and missing_rows + nonmissing >= missing_people + repeated
+            and (nonmissing > 0 or available == 0),
+            "Insufficient missing field records for registry values")
+    return "validated"
+
+
+def _registry(data, k, fields, populations, vocabulary, missing_policy=None):
     keys = "table_name source_column"
     summaries = _index(data["registry_field_summaries"], keys)
     definitions = _index(data["registry-definition-review"], keys)
@@ -353,6 +447,7 @@ def _registry(data, k, fields, populations, vocabulary):
     require(summaries.keys() == definitions.keys(), "Definition coverage mismatch")
     require({key for key, r in fields.items() if r["registry_summary_status"]} == summaries.keys() & fields.keys(),
             "Registry field coverage mismatch")
+    policy = _registry_policy(missing_policy, data, fields, summaries)
     for key, row in summaries.items():
         review, state = definitions[key], row["summary_status"]
         require(review["source_id"] in documents and all(row[t] == review[t] for t in ("topic", "label", "phase"))
@@ -399,7 +494,6 @@ def _registry(data, k, fields, populations, vocabulary):
         require(state in {"published", "no_usable_values", "all_missing", "all_unrecognised"}, "Unknown registry outcome")
         total, valid, missing, unrecognised, conflict = _counts(row, counts, _count(row["minimum_cell_count"]))
         require(total == valid + missing + unrecognised + conflict and total >= k
-                and (key[0] not in populations or total == int(populations[key[0]]["people"]))
                 and (state != "all_missing" or missing == total)
                 and (state != "all_unrecognised" or unrecognised == total), "Registry denominator mismatch")
         # Match the producer's mutually exclusive completed states. All
@@ -418,6 +512,8 @@ def _registry(data, k, fields, populations, vocabulary):
             codes.add(item["code"])
             number += item["n"]
         require(number == valid, "Invalid registry distribution denominator")
+        status = registry_support(row, field, populations.get(key[0]), policy)
+        require(key not in policy or status == "validated", "Invalid registry missingness policy")
     return summaries
 
 
@@ -679,6 +775,12 @@ def _assessment(data):
 
 def disclosure_review_required(data):
     """An impossibility blocks even review output. Uncertainty requires a hold."""
+    # Recheck the unconditional bounds when binding a decision to the rows.
+    # A fresh decision on mutated evidence must not expose impossible counts.
+    if data.get("registry_field_summaries"):
+        _registry(data, data["rebuild-contract"]["threshold"],
+                  _index(data["field-evidence"], "source_name column_name"),
+                  _index(data["source-populations"], "table_name"), None)
     assessment = _assessment(data)
     require(assessment.feasible, "Impossible joint population support")
     return assessment.disclosure_risk or assessment.unresolved
@@ -1099,10 +1201,54 @@ def coverage_availability(data):
 # Only nonblankable types establish an identical NULL predicate.
 _TYPED_DATES = {"date", "timestamp", "timestamp with time zone", "timestamp without time zone"}
 _EXACT_RECORDING = _TYPED_DATES | {"smallint", "integer", "bigint", "boolean"}
+# Native numeric results cannot be blank. A missing result implies SQL NULL,
+# also missing to a streaming profiler. The converse need not hold for NaN.
+_MISSING_BOUND_TYPES = _EXACT_RECORDING | {"numeric", "real", "double precision"}
 # Single-valued v1 partitions assigned after an explicit NULL/blank test.
 # Encoding measures people. Material can yield unavailable without a value.
 _RECORD_PARTITIONS = {"annual", "candidate_year", "bmi", "micro_result", "future",
                       "specimen", "pathology", "microbiology", "contacts", "repeated_form"} | _PATTERNS.keys()
+
+
+def _record_scope(field, job, population):
+    """Same v1 source-record universe or a verified subset of its rows."""
+    route, scope = population["route"], population["denominator"]
+    if not (job["contract"] == population["contract"] == "atlas-return-v1"
+            and all(field[k] and field[k] == job[k] == population[k] for k in _RUN)
+            and field["source_name"] == job["source"] == population["table_name"]
+            and field["column_name"] == job["field"] and not field["alias_of"]
+            and field["record_scope"] in {"", "source_rows"}
+            and field["measurement_basis"] == "source_records"
+            and field["denominator"] == "stored_source_rows_including_repeats"
+            and field["n_rows"] == population["records"]
+            and field["key_status"] == f"{route}_{scope}_aggregate_counts_only"
+            and job["denominator"] == scope and job["state"] == "complete"
+            and job["screen"] in _RELEASED):
+        return False
+    records, eligible, excluded = (_count(population[k]) for k in ("records", "eligible", "excluded"))
+    return (0 < eligible <= records and eligible + excluded == records
+            and scope == ("linked_only" if excluded else "whole_source")
+            and (route == "direct" or (route == "indirect" and scope == "linked_only")))
+
+
+def recording_comparable(field, job, population) -> bool:
+    """Can this v1 missing partition consume the field's missing capacity?
+
+    Requires a previously verified producer and a single authenticated return.
+    A text parser can trim more whitespace than the field profiler does.
+    """
+    module = job["module"]
+    if module == "availability":
+        basis = "syntactic_result_check"
+    elif module in {"annual", "candidate_year", "future"}:
+        basis = "descriptive_date_only"
+    elif module in _RECORD_PARTITIONS:
+        basis = "descriptive_shape_only"
+    else:
+        return False
+    return (job["basis"] == basis and field["availability_privacy_status"] == "screened_counts"
+            and field["column_type"].lower() in _MISSING_BOUND_TYPES
+            and _record_scope(field, job, population))
 
 
 def recording_bounds(data):
@@ -1114,6 +1260,7 @@ def recording_bounds(data):
     """
     fields = _index(data["field-evidence"], "source_name column_name")
     jobs = _index(data["collection-outcomes"], "id")
+    populations = _index(data["source-populations"], "table_name")
     k = data["rebuild-contract"]["threshold"]
     volumes = defaultdict(Counter)
     for product in data["aggregate-products"]:
@@ -1133,16 +1280,20 @@ def recording_bounds(data):
         if field["availability_privacy_status"] != "screened_counts":
             comparisons[key] = "not_released"
             continue
-        if (field["record_scope"] not in {"", "source_rows"} or
-                field["denominator"] != "stored_source_rows_including_repeats" or
-                field["measurement_basis"] != "source_records"):
+        population = populations[job["source"]]
+        if not _record_scope(field, job, population):
             comparisons[key] = "unresolved"
             continue
         recorded = counts["recorded"]
         available = _count(field["n_available"])
         require(recorded <= available, "Released records exceed available field rows")
         small = 0 < available - recorded < k
-        if field["column_type"].lower() in _EXACT_RECORDING:
+        if not field["column_type"].strip() and (job["module"] == "annual" or
+                counts["missing"] > _count(field["n_missing"])):
+            # An unknown type cannot settle a calendar mismatch or a missing-value conflict.
+            comparisons[key] = "unresolved"
+            continue
+        if recording_comparable(field, job, population):
             missing = _count(field["n_missing"])
             require(counts["missing"] <= missing, "Released missing records exceed field capacity")
             small |= 0 < missing - counts["missing"] < k
@@ -1168,15 +1319,19 @@ def _annual_agreement(data, statuses, fields):
             continue
         key = job["source"], job["field"]
         field = fields[key]
-        if (populations[key[0]]["route"] == "direct" and field["record_scope"] in {"", "source_rows"}
-                and field["column_type"]):
+        if (field["column_type"] and field["date_column"] == key[1]
+                and job["basis"] == "descriptive_date_only"
+                and _record_scope(field, job, populations[key[0]])):
             annual[job["id"]] = key
     if not annual:
         return
 
     primary, quality = defaultdict(dict), defaultdict(dict)
+    minimum, people = {}, {}
     for row in data["atlas_temporal_coverage_years"]:
-        primary[row["table_name"], row["date_column"]][row["year"]] = row["n_rows"]
+        key = row["table_name"], row["date_column"]
+        primary[key][row["year"]] = row["n_rows"]
+        minimum[key, row["year"]] = _count(row["support_k"])
     for row in data["atlas_date_quality_counts"]:
         quality[row["table_name"], row["date_column"]][row["quality_state"]] = _count(row["n_rows"])
     calendar, classes = defaultdict(dict), defaultdict(Counter)
@@ -1186,11 +1341,26 @@ def _annual_agreement(data, statuses, fields):
             continue
         if re.fullmatch("[0-9]{4}", group):
             calendar[job][group] = row["record_count"]
+            people[job, group] = _count(row["person_count"])
             group = "valid"
         classes[job][group] += _count(row["record_count"])
     for job, key in annual.items():
-        if statuses.get((*key, "year"), {}).get("release_status") == "published":
+        # _products enforces completeness at construction. Recheck the
+        # all-class total here because authorised lookup also calls _coverage.
+        require(sum(classes[job].values()) == _count(populations[key[0]]["eligible"]),
+                "Incomplete annual record partition")
+        status = statuses.get((*key, "year"), {}).get("release_status")
+        if status == "published":
             require(calendar[job] == primary[key], "Conflicting annual calendar partitions")
+        elif status == "partial_labels_counts_withheld":
+            require(primary[key].keys() <= calendar[job].keys(), "Conflicting annual calendar partitions")
+        # A visible primary label asserts minimum support, even without counts.
+        # Only the complete, direct, same-rule annual assessment is comparable.
+        # Never assign a count to a label or sum people across years.
+        for year in primary[key]:
+            support = minimum[key, year]
+            require(year in calendar[job] and _count(calendar[job][year]) >= support
+                    and people[job, year] >= support, "Insufficient released annual support")
         if statuses.get((*key, "date_quality"), {}).get("release_status") == "published":
             require(classes[job] == quality[key], "Conflicting annual quality partitions")
 
@@ -1436,7 +1606,7 @@ def coverage_receipts(data):
     return links
 
 
-def validate(site: Path, *, vocabulary=None, prior_margins=None) -> dict:
+def validate(site: Path, *, vocabulary=None, prior_margins=None, registry_missing_policy=None) -> dict:
     """Return original CSV strings and parsed JSON by file stem, or raise ValueError.
 
     Input must be an authenticated, already manifest-verified site. For a pinned
@@ -1447,6 +1617,10 @@ def validate(site: Path, *, vocabulary=None, prior_margins=None) -> dict:
     Supply a dict keyed by exact source with route, denominator and integer
     eligible, excluded and people totals for each current population. This
     guard cannot replace independent disclosure review across releases.
+
+    Optional registry_missing_policy is a separately reviewed settings
+    binding for primary SQL NULL-only fields. It can add a missing-record
+    constraint but cannot exempt any field from ordinary support checks.
     """
     base = Path(site)
     downloads = base / "downloads"
@@ -1466,7 +1640,7 @@ def validate(site: Path, *, vocabulary=None, prior_margins=None) -> dict:
         populations, operations = _operations(data, k, sources, fields)
         if prior_margins is not None:
             _prior_margins(populations, prior_margins, k)
-        registry = _registry(data, k, fields, populations, vocabulary)
+        registry = _registry(data, k, fields, populations, vocabulary, registry_missing_policy)
         checks = _checks(data, sources, fields, operations, populations, registry)
         owners = _products(data, k, checks, populations, registry, operations, vocabulary)
         _facets(data, k, owners, vocabulary)

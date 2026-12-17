@@ -43,6 +43,19 @@ class Workspace(unittest.TestCase):
                       'Recorded', 'Parsed', 'Specimen', 'Timing', 'Stored unit'):
             self.assertIn(label, page[first:last])
         self.assertIn('href="#time?source=Dawn"', page)
+        cards = page[first:last].split('<article class="compare-card"')[1:]
+        self.assertEqual(len(cards), 2)
+        for card in cards:
+            # Desktop opens the disclosure. Its open attribute changes the tag.
+            lead, extra = card.split('<details', 1)
+            self.assertTrue(extra.startswith(('>', ' open=')))
+            self.assertIn('class="result-summary"', lead)
+            for text in ('40 people', '80 records', 'Numeric coverage unverified', 'Timing unverified',
+                         'Check treatment timing for', 'data-evidence=', 'availability'):
+                self.assertIn(text,lead)
+            self.assertNotIn('960 people',lead)
+            self.assertIn('Whole source',extra)
+            self.assertIn('<caption',extra)
 
     def test_guide_has_step_navigation_and_limits(self):
         page = self.page('studies?study=sky')

@@ -10,7 +10,7 @@ import unittest
 from urllib.parse import parse_qs, urlencode
 
 from test_navigation import three
-from test_owners import browser, build_sample, build, package
+from test_owners import browser, build_sample, build, decision, package, result_links
 
 
 def instrument(site, script):
@@ -46,12 +46,95 @@ def selection(dom):
         r'data-owner="selected" data-code="X01" data-source="([^"]+)" data-field="([^"]+)" data-metric="([^"]*)"',dom))
 
 
+def journey(site, route, steps):
+    """Run real navigations, checking the first completed render of each destination."""
+    exercise = instrument(site, r"""
+const one = selector => main.querySelector(selector);
+const all = selector => [...main.querySelectorAll(selector)];
+const go = action => new Promise(resolve => {
+ const next = new MutationObserver(() => {
+  if (!main.dataset.ready) return;
+  next.disconnect();
+  resolve();
+ });
+ next.observe(main,{attributes:true,attributeFilter:['data-ready']});
+ if (typeof action === 'string') one(action).click();
+ else action();
+});
+const type = value => {
+ const input = one('#query');
+ input.value = value;
+ input.dispatchEvent(new Event('input',{bubbles:true}));
+};
+const check = (ok,reason) => {if (!ok) throw Error(reason)};
+const timing = '.compare-card[data-source=Dawn] a[href="#time?source=Dawn"]';
+const identity = el => ['code','source','field','metric'].map(k => el.dataset[k]);
+const same = (left,right) => JSON.stringify(left) === JSON.stringify(right);
+(async () => {
+""" + steps + """
+})().then(() => main.dataset.outcome = 'passed', err => main.dataset.outcome = err.message);
+""")
+    dom = browser(exercise, route)
+    result = re.search(r'data-outcome="([^"]+)"', dom)
+    return html.unescape(result[1]) if result else "navigation did not finish"
+
+
 @unittest.skipUnless(os.environ.get("READER_TEST_CHROME"), "Needs a local browser")
 class StableNavigation(unittest.TestCase):
     def setUp(self):
         work = tempfile.TemporaryDirectory()
         self.addCleanup(work.cleanup)
         self.root = Path(work.name)
+
+    def test_slow_previous_result_never_wins(self):
+        site = build_sample(self.root, three())
+        exercise = instrument(site, r"""
+const stamp = window.evidenceIndex.decision.decision_sha256;
+const fresh = '#test?code=X02&source=Dusk&field=Set&metric=&decision='+stamp;
+const append = document.head.append.bind(document.head);
+const delay = new Promise(resolve => {
+ document.head.append = el => {
+  if(el.src?.endsWith('/test-99.js'))resolve(el);
+  else append(el);
+ };
+});
+const ready = () => new Promise(resolve => {
+ const m = new MutationObserver(()=>{
+  if(main.dataset.ready==='test'){m.disconnect();resolve()}
+ });
+ m.observe(main,{attributes:true,attributeFilter:['data-ready']});
+});
+const valid = () => location.hash===fresh &&
+ main.dataset.currentResults===JSON.stringify([[stamp,'X02','Dusk','Set','']]) &&
+ main.querySelectorAll('[data-current-result]').length===1 &&
+ main.querySelector('[data-current-result]').dataset.code==='X02' &&
+ main.querySelectorAll('.compare-card[data-selected=yes]').length===1 &&
+ main.querySelector('.compare-card[data-selected=yes]').dataset.code==='X02';
+(async()=>{
+ location.hash='#test?code=X01&source=Dawn&field=Rise&metric=frequency&decision='+stamp;
+ const script=await delay;
+ const newer=ready();location.hash=fresh;await newer;
+ if(!valid())throw Error('Fresh result lost');
+ await new Promise(resolve=>{script.addEventListener('load',resolve);append(script)});
+ await new Promise(resolve=>setTimeout(resolve,80));
+ if(!valid())throw Error('Late response overwrote active result');
+ main.dataset.outcome='passed';
+})().catch(err=>main.dataset.outcome=err.message);
+""")
+        # Give X01 a separate page only inside this disposable driver copy.
+        folder = exercise / "parts"
+        def part(name):
+            return json.loads((folder / name).read_text(encoding="utf-8").split("(",1)[1].rsplit(")",1)[0])
+        def save(name, value):
+            (folder / name).write_text("window.evidencePart("+json.dumps(value)+");\n", encoding="utf-8")
+        locator = part("locator.js")
+        row, = [r for r in locator[2] if r[0]=="X01"]
+        bucket = part(f"test-{row[1]}.js")
+        row[1] = 99
+        save("test-99.js",[bucket[0],"test-99",[r for r in bucket[2] if r[0]=="X01"]])
+        save("locator.js",locator)
+        dom = browser(exercise,"home")
+        self.assertIn('data-outcome="passed"',dom)
 
     def test_qualified_field_wins_over_label(self):
         rows = three()
@@ -114,10 +197,160 @@ main.dataset.qualified = 'passed';
         build.build(archive,alt,changed,input_sha256=package.digest(archive),config_sha256=package.digest(alt))
         self.assertIn('data-ready="error"',browser(changed,a))
 
+    def test_explicit_availability_cannot_acquire_a_breakdown(self):
+        rows = three()
+        frequency = build_sample(self.root, rows)
+        rows["test-coverage"] = [r for r in rows["test-coverage"]
+                                 if (r["table_name"], r["descriptor"]) != ("Dawn", "X01")]
+        alternate = self.root / "alternate"
+        alternate.mkdir()
+        availability = build_sample(alternate, rows)
+        rows["collection-outcomes"].reverse()
+        reordered = self.root / "reordered"
+        reordered.mkdir()
+        same_metric = build_sample(reordered, rows)
+        links = {}
+        for site in (availability, frequency, same_metric):
+            links[site], = result_links(site, source="Dawn", field="Rise", q="X01")
+        for site, link in links.items():
+            metric = "frequency" if site == frequency else ""
+            self.assertEqual(selection(browser(site, link)), [("Dawn", "Rise", metric)])
+            for other, stale in links.items():
+                if site == other:
+                    continue
+                with self.subTest(current=site.parent.name, previous=other.parent.name):
+                    doc = browser(site, stale)
+                    self.assertEqual(selection(doc), [])
+                    self.assertIn('data-ready="error"', doc)
+            with self.subTest(metric=metric):
+                self.assertEqual(parse_qs(link.split("?", 1)[1], keep_blank_values=True),
+                                 dict(code=["X01"], source=["Dawn"], field=["Rise"], metric=[metric],
+                                      decision=[decision(site)]))
+
+    def test_selection_rejects_partial_mixed_duplicate_and_ambiguous_requests(self):
+        site = build_sample(self.root, three())
+        fresh, = result_links(site, q="X01", source="Dawn")
+        browse = browser(site, "test?code=X01")
+        self.assertIn('data-ready="test"', browse)
+        self.assertEqual(selection(browse), [])
+        malformed = ["test?code=X01&source=Dawn&field=Rise", fresh + "&owners=[]",
+                     comparison(site) + "&decision=" + decision(site)]
+        for key in ("code", "source", "field", "metric", "decision"):
+            params = parse_qs(fresh.split("?", 1)[1], keep_blank_values=True)
+            params.pop(key, None)
+            malformed.extend([fresh + "&" + key + "=", "test?" + urlencode(params, doseq=True)])
+        for i, link in enumerate(malformed):
+            with self.subTest(case=i):
+                self.assertIn('data-ready="error"', browser(site, link))
+        # Duplicate the exact owner in a disposable transport to challenge the reader independently.
+        copy = self.root / "ambiguous"
+        shutil.copytree(site, copy, ignore=shutil.ignore_patterns("reader-manifest.json"))
+        path = copy / "parts/test-0.js"
+        payload = json.loads(path.read_text(encoding="utf-8").removeprefix("window.evidencePart(").removesuffix(");\n"))
+        owners = next(x[2] for x in payload[2] if x[0] == "X01")
+        owners.extend(list(owners))
+        path.write_text("window.evidencePart(" + json.dumps(payload) + ");\n", encoding="utf-8")
+        self.assertIn('data-ready="error"', browser(copy, fresh))
+
+    def test_new_search_displaces_study_selection_and_preserves_exact_return(self):
+        build_sample(self.root, three())
+        archive, settings = self.root / "example.zip", self.root / "settings.json"
+        config = json.loads(settings.read_bytes())
+        config["guides"][0]["steps"][0]["links"].append(dict(label="Compare", descriptor="X01"))
+        settings.write_text(package.encode(config), encoding="utf-8")
+        site = self.root / "guided"
+        build.build(archive, settings, site, input_sha256=package.digest(archive), config_sha256=package.digest(settings))
+        self.assertEqual(journey(site, "studies?study=sky", """
+await go('[data-step="1"] a[href="#test?code=X01"]');
+await go(timing);
+await go('a[href^="#find?source=Dawn"]');
+one('#clear').click();
+one('#source').value = 'Dusk';
+one('#source').dispatchEvent(new Event('change'));
+type('X02');
+await go('#results .list a');
+const trail = one('.trail').innerText;
+check(!trail.includes('Selected result · X01'), 'stale selected result');
+check(trail.includes('Selected result · X02 · Dusk · Set · Availability'), 'current selection missing');
+const dusk = ['X02','Dusk','Set',''];
+for (const selector of ['.compare-card[data-selected=yes]','[data-owner=selected]','[data-current-result]'])
+ check(same(all(selector).map(identity),[dusk]),'conflicting owner');
+check(same(identity(one('[data-restore=prior]')),['X01','Dawn','Rise','frequency']), 'wrong previous result');
+check(!!one('[data-restore=list]') && !!one('[data-restore=study]'), 'missing one return');
+await go('[data-restore=prior]');
+check(document.activeElement===one(timing), 'wrong return focus');
+check(!one('[data-current-result],[data-owner=selected]'), 'selected an unfiltered comparison');
+"""), "passed")
+
+    def test_direct_timing_binds_exact_measurement_and_not_just_source(self):
+        site = build_sample(self.root, three())
+        self.assertEqual(journey(site, "test?code=X01", """
+await go(timing);
+check(main.innerText.includes('Calendar evidence cannot establish sequence') &&
+ main.innerText.includes('Epoch') && main.innerText.includes('treatment administration'), 'missing timing stop');
+check(same(identity(one('[data-current-result]')),['X01','Dawn','Rise','frequency']), 'missing exact measurement');
+check(!one('[data-restore=study]'), 'invented origin');
+await go('[data-restore=result]');
+check(document.activeElement===one(timing), 'wrong return target');
+await go('.compare-card[data-source=Dusk] a[href="#time?source=Dusk"]');
+check(main.innerText.includes('No source date selected') &&
+ same(identity(one('[data-current-result]')),['X01','Dusk','Set','year']), 'wrong missing-date selection');
+await go('a[href^="#find?source=Dusk"]');
+check(!one('[data-current-result]'), 'list inherited a selection');
+"""), "passed")
+
+    def test_comparison_set_has_no_inferred_or_dropped_selection(self):
+        site = build_sample(self.root, three())
+        self.assertEqual(journey(site, comparison(site), """
+const expected = [['X01','Dawn','Rise','frequency'],['X01','Noon','High','frequency']];
+for (const selector of ['.compare-card[data-selected=yes]','[data-owner=selected]','[data-current-result]'])
+ check(same(all(selector).map(identity).sort(),expected),'comparison member lost');
+await go(timing);
+check(same(all('[data-current-result]').map(identity),expected.slice(0,1)), 'timing not scoped');
+await go('[data-restore=result]');
+check(same(all('[data-current-result]').map(identity).sort(),expected), 'comparison collapsed on return');
+"""), "passed")
+
+    def test_typing_does_not_evict_or_rewrite_an_earlier_search(self):
+        site = build_sample(self.root, three())
+        self.assertEqual(journey(site, "find", """
+type('Dawn.Rise');
+await go('#results .list a');
+await go('[data-restore=list]');
+for (let i=0;i<100;i++) type('invented'+i);
+check(!(location.href + JSON.stringify(history.state)).includes('invented'), 'search persisted');
+await go(() => history.back());
+await go(() => history.back());
+check(one('#query')?.value==='Dawn.Rise' && all('#results .list a').length===1, 'earlier search widened');
+check(document.activeElement===one('#results .list a'), 'earlier focus lost');
+await go(() => history.forward());
+await go(() => history.forward());
+check(one('#query')?.value==='invented99', 'later search lost');
+"""), "passed")
+
+    def test_expired_filters_require_an_explicit_restart(self):
+        site = build_sample(self.root, three())
+        self.assertEqual(journey(site, "find", """
+type('Dawn.Rise');
+const saved = history.state;
+for (let i=0;i<50;i++) await go(() => {location.hash=i%2?'practice':'oversight'});
+// Revisit a genuine, evicted history handle without depending on the browser's history depth.
+await go(() => {
+ history.replaceState(saved,'','#find');
+ dispatchEvent(new HashChangeEvent('hashchange'));
+});
+check(main.innerText.includes('Selection expired. Choose the filters again.') &&
+ !one('#results,#query'), 'expired filter silently widened');
+await go('[data-reselect]');
+type('Dusk.Set');
+check(all('#results .list a').length===1 && one('#results .list a').hash==='#field?source=Dusk&field=Set',
+ 'cannot reselect');
+"""), "passed")
+
     def test_partial_or_ambiguous_owner_requests_are_rejected(self):
         site = build_sample(self.root,three())
         fresh = comparison(site)
-        subset = json.loads(parse_qs(fresh.split("?",1)[1])["owners"][0])
+        subset = json.loads(parse_qs(fresh.split("?",1)[1], keep_blank_values=True)["owners"][0])
         self.assertIn('data-ready="error"',browser(site,"test?code=X01&owners=%5B0%2C6%5D"))
         stamp, code, owners = subset
         for bad in ([owners[0],owners[0]], [owners[0],["Echo","Rise","frequency"]],
@@ -150,6 +383,34 @@ main.dataset.scrub = 'passed';
                 dom = browser(site,route)
                 self.assertIn('data-ready="'+status+'"',dom)
                 self.assertIn('data-scrub="passed"',dom)
+
+    def test_search_component_erased_even_if_history_throws_or_index_missing(self):
+        site = instrument(build_sample(self.root, three()), """
+if (!location.search && !location.href.includes('fiction-canary') &&
+    !JSON.stringify(history.state).includes('fiction-canary')) main.dataset.private = 'clean';
+""")
+        query = "%71=fiction-canary&filter=fiction-canary&qaSearch=fiction-canary"
+        def verify(route, status):
+            doc = browser(site, route, query=query)
+            self.assertIn('data-ready="' + status + '"', doc)
+            self.assertIn('data-private="clean"', doc)
+            return doc
+
+        with self.subTest(case="combined"):
+            self.assertIn("Dawn", verify("source?source=Dawn&g=fiction-canary", "source"))
+        with self.subTest(case="unknown"):
+            verify("unknown?search=fiction-canary", "error")
+        page = site / "explore.html"
+        page.write_text(page.read_text(encoding="utf-8").replace("<head>", '<head><script src="file.js"></script>'),
+                        encoding="utf-8")
+        (site / "file.js").write_text("""
+if (location.search) history.replaceState = () => { throw new DOMException('File history blocked'); };
+""", encoding="utf-8")
+        with self.subTest(case="file fallback"):
+            self.assertIn('data-time-source="Dawn"', verify("time?source=Dawn", "time"))
+        (site / "reader-index.js").write_text("", encoding="utf-8")
+        with self.subTest(case="missing index"):
+            self.assertIn("matching index", verify("find?q=fiction-canary", "error"))
 
     def test_out_of_order_scripts_cannot_claim_retry(self):
         # Execute the real loader with deterministic timers and distinct script identities.

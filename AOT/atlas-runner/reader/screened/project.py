@@ -34,7 +34,7 @@ DOWNLOADS = [
 ]
 
 
-def catalogue(t, *, decision=None, expected_decision_sha256=None):
+def catalogue(t, *, workspaces=(), decision=None, expected_decision_sha256=None):
     from .contract import describe
     return describe(t, decision=decision, expected_decision_sha256=expected_decision_sha256)
 
@@ -95,7 +95,7 @@ def review_rows(t, threshold):
     return sorted(result, key=lambda x:(x["queue"], -int(x["unrecognised"] or 0), x["source"], x["field"]))
 
 
-def project(t, site, profile, guides, help_text, synonyms, *, decision=None, expected_decision_sha256=None):
+def project(t, site, profile, guides, help_text, synonyms, *, workspaces=(), decision=None, expected_decision_sha256=None):
     """Inputs must have passed the archive, identity and disclosure checks."""
     m = t["public-manifest"]
     catalog = catalogue(t, decision=decision, expected_decision_sha256=expected_decision_sha256)
@@ -132,10 +132,11 @@ def project(t, site, profile, guides, help_text, synonyms, *, decision=None, exp
     states = review_rows(t, profile["threshold"])
     state = {(x["source"],x["field"]):x for x in states}
     field_index, data = [], []
+    field_states = sorted({row["registry_summary_status"] for row in t["field-evidence"]})
     for i, f in enumerate(fields):
         key = f["source_name"], f["column_name"]
         terms = " ".join(filter(None,[f["topic"], f["phase"], *synonyms.get(key, [])]))
-        field_index.append([names.index(key[0]), key[1], f["display_name"], terms, f["registry_summary_status"]])
+        field_index.append([names.index(key[0]), key[1], f["display_name"], terms, field_states.index(f["registry_summary_status"])])
         data.append([slim(f), summary.get(key), refs.get(key), state.get(key)])
     field_step = 30
     slices("field",data,field_step)
@@ -156,6 +157,8 @@ def project(t, site, profile, guides, help_text, synonyms, *, decision=None, exp
     send("links",dict(rows=[slim(r) for r in t["relationship-coverage"]],
                       evidence=[slim(r) for r in t["relationship-evidence"]]))
     send("guides",guides)
+    for w in workspaces:
+        send("workspace-"+w["key"], w)
     send("help",help_text)
     by_source = {f:group(t[f],"table_name") for f in (
         "atlas_temporal_coverage_years","atlas_spatial_region_counts","atlas_temporal_coverage",
@@ -214,6 +217,7 @@ def project(t, site, profile, guides, help_text, synonyms, *, decision=None, exp
     require(not breakdown and n_facets == len(t["test-coverage"]) and
             n_products == len(t["aggregate-products"]), "Lost product or test row")
     test_index, bucket, page, weight = [], [], 0, 0
+    owner_sets = {}
     for code in sorted(tests):
         ref = references.get(code)
         owners = tests[code]
@@ -233,10 +237,13 @@ def project(t, site, profile, guides, help_text, synonyms, *, decision=None, exp
             kinds = {r["metric"] for r in facets}
             require(len(kinds) <= 1, "Multiple breakdown metrics per owner")
             metrics.append(TEST_METRICS.index(next(iter(kinds), "")))
-        test_index.append([code,label,page,[x[0] for x in owners],classes,metrics,
+        key = (tuple(x[0] for x in owners),tuple(classes),tuple(metrics))
+        test_index.append([code,label,page,owner_sets.setdefault(key,len(owner_sets)),
                            ref["system"] if ref else "", ref["label_da"] if ref else ""])
     if bucket:
         send("test-"+str(page),bucket)
+    dictionary = list(owner_sets)
+    send("owner-sets",dictionary)
     test_parts = slices("tests",test_index,900)
     send("locator",[[r[0],r[2]] for r in test_index])
     # A separate reference-only index never implies observed use.
@@ -248,7 +255,7 @@ def project(t, site, profile, guides, help_text, synonyms, *, decision=None, exp
                   populations=len(population), groups=n_products, metrics=n_facets,
                   references=len(references), tests=len(tests), registered=len(states),
                   decisions=Counter(j["screen"] for j in checks), states=Counter(j["state"] for j in checks))
-    labs = [r for r in test_index if any(TEST_CLASSES[v] != "not_applicable" for v in r[4])]
+    labs = [r for r in test_index if any(TEST_CLASSES[v] != "not_applicable" for v in dictionary[r[3]][1])]
     channels=[]
     for j in checks:
         if j["module"] != "availability":
@@ -264,14 +271,14 @@ def project(t, site, profile, guides, help_text, synonyms, *, decision=None, exp
     totals["annualStates"]=Counter(x["screen"] for x in checks if x["module"]=="annual")
     totals["linked"]=sum(r["denominator"]=="linked_only" for r in population.values())
     lab_sources = set(profile["laboratories"])
-    by_code = [{checks[i]["source"] for i in x[3]} & lab_sources for x in labs]
+    by_code = [{checks[i]["source"] for i in dictionary[x[3]][0]} & lab_sources for x in labs]
     totals.update(labCodes=len(labs), labPairs=sum(len(s) for s in by_code),
                   overlap=sum(s == lab_sources for s in by_code),
-                  localCodes=sum(TEST_CLASSES.index("matched") in x[4] for x in labs),
+                  localCodes=sum(TEST_CLASSES.index("matched") in dictionary[x[3]][1] for x in labs),
                   dictionarySize=next(x["value"] for x in t["npu_dictionary_summary"] if x["metric"]=="dictionary_codes"))
     meta = dict(decision=catalog["decision"], identity=build, totals=totals, sources=names, downloads=DOWNLOADS,
                 testClasses=TEST_CLASSES, testMetrics=TEST_METRICS,
-                fieldStep=field_step, fields=field_parts, tests=test_parts, references=reference_parts,
+                fieldStep=field_step, fieldStates=field_states, fields=field_parts, tests=test_parts, references=reference_parts,
                 contract=t["rebuild-contract"], profile=profile, outcomes=m["outcomes"])
     # The source view, time directory and feasibility notes must not
     # substitute an older summary for an explicit unmeasured assessment.
@@ -280,6 +287,8 @@ def project(t, site, profile, guides, help_text, synonyms, *, decision=None, exp
                 and row["release_status"] in {"query_failed", "budget_skipped"}]
     if failures:
         meta["yearFailures"] = failures
+    if workspaces:
+        meta["workspaces"] = [w["key"] for w in workspaces]
     write(site/"reader-index.js","window.evidenceIndex="+encode(meta)+";\n")
     write(site/"catalogue.json",encode(catalog)+"\n")
     return sizes, states, totals

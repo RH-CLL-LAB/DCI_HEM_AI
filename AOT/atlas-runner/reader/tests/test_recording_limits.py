@@ -5,10 +5,11 @@ from pathlib import Path
 
 from test_build import build, package, sample
 from test_consistency import candidate, recording
-from test_contract import load
-from test_coverage_integrity import availability, YEARS
+from test_contract import Lookup, VERSION, decision_for, key_for, load
+from test_coverage_integrity import availability, labels, STATUS, YEARS
 from test_failed_coverage import empty
 from test_interop import coverage
+from screened import validate as validation
 
 
 def half_missing(available):
@@ -69,6 +70,53 @@ def calendar_split(year, module='annual'):
     return rows
 
 
+def visible_year(year, module='annual'):
+    rows = calendar_split('2012', module)
+    rows[STATUS][0]['release_status'] = 'partial_labels_counts_withheld'
+    rows[YEARS] = [dict(labels(1)[YEARS][0], year=year)]
+    rows['source-evidence'][0].update(years_released=year, year_evidence='labels_only_counts_withheld')
+    return rows
+
+
+ACCEPT = (('accept', 'unresolved'), ('accept', 'review_only'))
+HOLD = (('reject', 'Disclosure review required before release'), ('held', 'held'))
+OVER_CAPACITY = (('reject', 'Released missing records exceed field capacity'),) * 2
+CONFLICT = (('reject', 'Conflicting annual calendar partitions'),) * 2
+
+
+def capacity_cases():
+    yield 'full identical', calendar_split('2012'), ACCEPT
+    yield 'full different', calendar_split('2013'), CONFLICT
+    yield 'partial phantom label', visible_year('2013'), CONFLICT
+    yield 'partial different parser', visible_year('2013', 'candidate_year'), ACCEPT
+    for kind, counts in [
+            ('integer', [(120, ACCEPT), (160, OVER_CAPACITY), (119, HOLD)]),
+            ('numeric', [(120, ACCEPT), (160, OVER_CAPACITY), (119, HOLD)]),
+            ('double precision', [(160, OVER_CAPACITY)]),
+            ('real', [(160, OVER_CAPACITY)]),
+            ('text', [(160, ACCEPT)])]:
+        for available, expected in counts:
+            rows = half_missing(available)
+            rows['field-evidence'][0]['column_type'] = kind
+            yield f'{kind} available {available}', rows, expected
+
+
+def build_decision(rows, review):
+    with tempfile.TemporaryDirectory() as work:
+        args = sample(Path(work) / 'data', rows)
+        try:
+            pin = build.build(**args, review_only=review)
+        except ValueError as exc:
+            if args['output'].exists():
+                raise AssertionError('Rejected build left an output directory') from exc
+            return 'reject', str(exc)
+        manifest = package.verify_tree(args['output'], pin=pin)
+        if manifest['review_only'] is not True:
+            raise AssertionError('Fictional package unexpectedly granted release')
+        state = manifest['release_state']
+        return ('held' if state == 'held' else 'accept'), state
+
+
 def outcomes():
     for n, result in [(40, 'reject'), (80, 'ok'), (81, 'protect'), (84, 'protect'), (85, 'ok'), (160, 'ok')]:
         yield f'recorded {n}', recording(n), result
@@ -90,6 +138,91 @@ def outcomes():
 
 
 class RecordingLimits(unittest.TestCase):
+    def assert_decisions(self, label, rows, expected):
+        for review, result in zip((False, True), expected):
+            with self.subTest(case=label, review=review):
+                self.assertEqual(build_decision(rows, review), result)
+
+    def test_calendar_labels_and_missing_capacity_in_both_modes(self):
+        cases = list(capacity_cases())
+        self.assertEqual(len(cases), 13)
+        self.assertEqual(len({case[0] for case in cases}), 13)
+        for case in cases:
+            self.assert_decisions(*case)
+
+    def test_visible_label_support_cannot_exceed_released_annual_support(self):
+        for support in (5, 20, 21, 41):
+            rows = visible_year('2012')
+            year = rows['aggregate-products'][-1]
+            year.update(record_count=40, person_count=20, repeated=20, share_of_eligible='0.25')
+            rows['aggregate-products'].append(dict(year, group_value='2013', record_count=120,
+                person_count=60, repeated=60, share_of_eligible='0.75'))
+            rows[YEARS][0]['support_k'] = support
+            with self.subTest(support=support):
+                if support <= 20:
+                    load(rows)
+                else:
+                    with self.assertRaisesRegex(ValueError, 'annual support'):
+                        load(rows)
+
+    def test_untyped_partition_cannot_certify_comparability(self):
+        for index, rows in [(0, half_missing(160)), (1, visible_year('2013'))]:
+            rows['field-evidence'][index]['column_type'] = ''
+            from screened.validate import recording_bounds
+            self.assertIn('unresolved', recording_bounds(load(rows)).values())
+
+    def test_numeric_thresholds_and_default_abstention(self):
+        for kind in ('numeric', 'real', 'double precision'):
+            for available, expected in [(120, ACCEPT), (116, HOLD), (115, ACCEPT), (114, ACCEPT)]:
+                rows = half_missing(available)
+                rows['field-evidence'][0]['column_type'] = kind
+                self.assert_decisions((kind, available), rows, expected)
+        # Twenty parsed and twenty invalid recordings use forty records.
+        # The numeric row repeats the parsed group and consumes no extra rows.
+        for available, expected in [(40, ACCEPT), (20, (('reject', 'Released records exceed available field rows'),) * 2)]:
+            rows = half_missing(available)
+            rows['field-evidence'][0]['column_type'] = 'numeric'
+            products = rows['aggregate-products']
+            products.extend(dict(products[0], group_value=label, record_count=20, person_count=10,
+                                 repeated=10, share_of_eligible='0.125') for label in ('numeric', 'parsed', 'invalid'))
+            self.assert_decisions(('mixed recordings', available), rows, expected)
+        rows = half_missing(119)
+        rows['field-evidence'][0]['column_type'] = 'numeric'
+        tables = load(rows)
+        self.assertEqual(decision_for(tables)['state'], 'held')
+        with self.assertRaisesRegex(ValueError, 'Approval conflicts'):
+            decision_for(tables, approved=True)
+        table = 'aggregate-products'
+        key = key_for(table, tables[table][-1])
+        self.assertEqual(Lookup(tables).resolve(table, key, 'record_count', **VERSION)['decision'], 'abstain')
+
+    def test_numeric_type_alone_cannot_establish_comparability(self):
+        rows = half_missing(120)
+        rows['field-evidence'][0]['column_type'] = 'numeric'
+        tables = load(rows)
+        field, job, population = (tables[table][0] for table in
+                                  ('field-evidence', 'collection-outcomes', 'source-populations'))
+        comparable = validation.recording_comparable
+        self.assertTrue(comparable(field, job, population))
+        for change in (dict(column_type='text'), dict(source_name='oak'), dict(column_name='Other'),
+                       dict(run_id='other'), dict(record_scope='other'), dict(measurement_basis='people'),
+                       dict(availability_privacy_status='not_profiled'), dict(n_rows='1000')):
+            with self.subTest(change=change):
+                self.assertFalse(comparable(dict(field, **change), job, population))
+        for change in (dict(build_id='other'), dict(denominator='linked_only'), dict(state='failed'),
+                       dict(basis='finite_encoding_only'), dict(module='encoding')):
+            with self.subTest(change=change):
+                self.assertFalse(comparable(field, dict(job, **change), population))
+        for change in (dict(route='indirect'), dict(eligible='161'), dict(run_id='other'),
+                       dict(table_name='oak'), dict(excluded='10')):
+            with self.subTest(change=change):
+                self.assertFalse(comparable(field, job, dict(population, **change)))
+        linked_field = dict(field, key_status='direct_linked_only_aggregate_counts_only')
+        linked_job = dict(job, denominator='linked_only')
+        subset = dict(population, denominator='linked_only', eligible='120', excluded='40')
+        self.assertTrue(comparable(linked_field, linked_job, subset))
+        self.assertFalse(comparable(linked_field, job, subset))
+
     def test_build_and_disclosure_decisions(self):
         for label, rows, expected in outcomes():
             for private in (True, False):

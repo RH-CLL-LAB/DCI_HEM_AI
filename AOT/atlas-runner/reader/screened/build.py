@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import argparse
-from decimal import Decimal
 import html
 from hashlib import sha256
 import json
@@ -17,6 +16,7 @@ from . import package
 from .package import require, write
 from .project import KEYS, project
 from .contract import release_decision
+from .facts import resolve_fact, render_fact
 from .validate import SCHEMAS, _json, validate, disclosure_review_required
 
 
@@ -24,11 +24,11 @@ ROOT = Path(__file__).resolve().parents[1]
 # Only local source components can define executable resources and page policy.
 WEB = {
     "explore.html": ("layout.html",),
-    "explore.css": ("base.css", "media.css"),
-    "explore.js": ("bootstrap.js", "reader.js"),
+    "explore.css": ("base.css", "media.css", "landscape.css"),
+    "explore.js": ("routes.js", "bootstrap.js", "reader.js"),
 }
 DOCUMENT_HEAD = """<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<html lang="en"><head><meta charset="utf-8"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' file:; img-src 'self' file: data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Explore evidence</title><link rel="icon" href="data:,"><link rel="stylesheet" href="explore.css">
 <script defer src="reader-index.js"></script><script defer src="explore.js"></script></head>
@@ -117,7 +117,11 @@ def _read_inputs(archive, expected, config, stage):
     require(package.digest(archive) == expected, "Input changed during verification")
     _record(config["vocabulary"], VOCABULARY)
     vocabulary = {k: set(_strings(v)) for k, v in config["vocabulary"].items()}
-    tables = validate(stage, vocabulary=vocabulary)
+    options = {}
+    if "registry_missing_policy" in config:
+        require(isinstance(config["registry_missing_policy"],dict), "Invalid registry policy")
+        options["registry_missing_policy"] = config["registry_missing_policy"]
+    tables = validate(stage, vocabulary=vocabulary, **options)
     _record(tables["rebuild-contract"], {
         "version", "run_id", "build_id", "collection", "threshold", "numeric_people",
         "historical_operations", "additional_checks", "source_key", "field_key",
@@ -255,95 +259,28 @@ def _link_refs(tables, links):
     return refs
 
 
-def _claim(tables, links, spec):
-    """Only supported, independently released cells can populate narrative slots."""
-    _record(spec, {"product", "key", "column"}, {"category"})
-    product, key, column = spec["product"], spec["key"], _text(spec["column"])
-    require(product in ("field-evidence", "registry_field_summaries", "source-populations",
-                        "aggregate-products", "relationship-coverage"), "Unsupported study product")
-    row = _guide_record(tables, product, key)
-    category = column == "category_counts_json"
-    require(category == ("category" in spec), "Invalid study category selector")
-    direction = "none"
-    if product == "field-evidence":
-        owner = dict(source=key["source_name"], field=key["column_name"])
-        denominator, release = row["denominator"], row["availability_privacy_status"]
-        require(column == "n_available" and denominator == "stored_source_rows_including_repeats"
-                and release == "screened_counts", "Unavailable study field")
-    elif product == "registry_field_summaries":
-        owner = dict(source=key["table_name"], field=key["source_column"])
-        denominator = "n_valid" if category else "denominator_n"
-        release = row["publication_status"]
-        require((release == row["summary_status"] == "published" and column in {
-                   "denominator_n", "n_valid", "n_missing", "n_unrecognised", "n_conflicting",
-                   "category_counts_json"}) or
-                (release == "needs_mapping" and row["summary_status"] == "all_unrecognised" and
-                 column == "n_unrecognised"), "Unavailable study summary")
-    elif product == "source-populations":
-        owner = dict(source=key["table_name"])
-        denominator, release = "stored_source_rows", "population_record"
-        require(column == "records", "Unsupported population claim")
-    elif product == "aggregate-products":
-        job = _guide_record(tables, "collection-outcomes", dict(id=key["id"]))
-        owner = dict(source=job["source"], field=job["field"])
-        release = job["screen"]
-        require(job["module"] == "availability" and job["state"] == "complete" and
-                release in ("screened", "partial") and row["scope"] == job["denominator"] and
-                key["group_value"] in ("availability", "parsed", "recorded", "numeric") and
-                column in ("record_count", "person_count") and
-                any(link.get("descriptor") == key["descriptor"] for link in links), "Unbound result claim")
-        denominator = row["scope"] + (" eligible records" if column == "record_count" else " distinct people")
-    else:
-        owner = dict(pair=key["pair"])
-        release = row["status"]
-        require(release == "published" and row["time_scope"] == "all_time_no_clinical_window" and
-                column in ("shared", "people_left", "people_right", "coverage_left", "coverage_right"),
-                "Unreleased relationship claim")
-        direction = "both" if column == "shared" else column.split("_")[1]
-        denominator = ("all-time shared people" if direction == "both" else
-                       f'people_{direction} ({row[direction]})')
-    require(any({k: v for k, v in link.items() if k != "label"} == owner for link in links),
-            "Claim and linked owner disagree")
-    value = row[column]
-    label = column
-    if category:
-        code = _text(spec["category"])
-        counts = [v["n"] for v in _json(value) if v["code"] == code]
-        require(len(counts) == 1, "Missing or ambiguous category claim")
-        value = counts[0]
-        label += " / " + code
-    if column.startswith("coverage_"):
-        require(value != "", "Missing directional coverage")
-        value = f"{Decimal(str(value)):.2%}"
-        require(not (value == "0.00%" and int(row["shared"])) and
-                not (value == "100.00%" and int(row["only_" + direction])), "Misleading study rounding")
-    else:
-        require(re.fullmatch(r"[0-9]+", str(value)), "No published count for study claim")
-        require(int(value) == 0 or int(value) >= int(tables.get("rebuild-contract", {}).get("threshold", 1)),
-                "Below-threshold study claim")
-        value = f"{int(value):,}"
-    claim = dict(spec, owner=owner, denominator=denominator, direction=direction, release=release)
-    ref = f"{_reference(product, key)} · {label} · {denominator} · {release}"
-    return claim, value, ref
-
-
 def compile_step(tables, draft, selectors):
-    """Bind the text, typed claims and visible citations together, in reading order."""
-    _record(draft, {"id", "tab", "heading", "kind", "template", "links"})
-    require(re.fullmatch("[a-z0-9-]+", _text(draft["id"])) and _text(draft["tab"]) and
+    """Compile ordered observations separately from any proposed interpretation."""
+    require(isinstance(draft, dict) and "template" not in draft, "Unsupported study templates")
+    _record(draft, {"id", "tab", "heading", "kind", "slots", "links", "editorial"})
+    require(re.fullmatch("[a-z0-9-]+", _text(draft["id"])) and
             draft["kind"] in ("evidence", "proposal"), "Invalid study navigation")
-    template = _text(draft["template"], paragraphs=True)
-    slots = list(dict.fromkeys(re.findall(r"\{([a-z][a-z0-9_]*)\}", template)))
-    remainder = re.sub(r"\{[a-z][a-z0-9_]*\}", "", template)
-    require("{" not in remainder and "}" not in remainder and set(slots) == selectors.keys()
-            and (not slots or draft["kind"] == "evidence"), "Invalid study placeholders")
-    claims, citations, values = [], [], {}
+    for item in ("tab", "heading", "editorial"):
+        prose = _text(draft[item], paragraphs=item == "editorial")
+        require(not re.search(r"[{}%]|(?<!\w)\d", prose), "Unbound study quantity or placeholder")
+    _link_refs(tables, _list(draft["links"]))
+    slots = _strings(draft["slots"])
+    require(isinstance(selectors, dict) and len(slots) == len(set(slots)) and set(slots) == selectors.keys()
+            and all(re.fullmatch(r"[a-z][a-z0-9_]*", slot) for slot in slots)
+            and bool(slots) == (draft["kind"] == "evidence"), "Invalid or missing study facts")
+    claims, sentences, citations = [], [], []
     for slot in slots:
-        claim, values[slot], ref = _claim(tables, draft["links"], selectors[slot])
-        claims.append(dict(claim, slot=slot))
-        citations.append(ref)
-    citations.extend(_link_refs(tables, draft["links"]))
-    return dict(draft, body=template.format_map(values), claims=claims, citations=list(dict.fromkeys(citations)))
+        fact = resolve_fact(tables, draft["links"], selectors[slot])
+        sentence, citation = render_fact(fact)
+        claims.append(dict(fact, slot=slot))
+        sentences.append(_text(sentence))
+        citations.append(_text(citation))
+    return dict(draft, body="\n".join(sentences), claims=claims, citations=citations)
 
 
 def _check_step(tables, step, typed):
@@ -351,8 +288,8 @@ def _check_step(tables, step, typed):
         draft = {k: v for k, v in step.items() if k not in ("body", "claims", "citations")}
         selectors = {}
         for claim in _list(step["claims"]):
-            _record(claim, {"slot", "product", "key", "column", "owner", "denominator", "direction", "release"},
-                    {"category"})
+            _record(claim, {"slot", "product", "key", "column", "owner", "denominator", "direction", "release",
+                            "grain", "population", "time_scope", "value", "eligible"}, {"category"})
             selectors[_text(claim["slot"])] = {k: claim[k] for k in ("product", "key", "column", "category")
                                                 if k in claim}
         require(compile_step(tables, draft, selectors) == step, "Stale study claim or citation")
@@ -365,6 +302,49 @@ def _check_step(tables, step, typed):
             if ".csv" in ref.casefold() or "/" in ref or "·" in ref:
                 require(ref in refs or ref in old, "Unbound study citation")
         step["citations"] = list(dict.fromkeys(refs))
+
+
+def _workspaces(items, guides, revision):
+    by_key = {g["key"]: g for g in guides if g.get("schema")==2}
+    editorial = {"purpose","evidenceNeeded","reviewerQuestion"}
+    quantity = re.compile(r'[%‰]|\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|'
+                          r'\w+teen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|'
+                          r'million|percent|half|quarter)\b',re.I)
+    seen = set()
+    for w in _list(items):
+        _record(w, {"key","revision","status","withdrawn","expiry","population","topics"})
+        key = _text(w["key"])
+        require(key in by_key and key not in seen and w["revision"]==revision
+                and w["status"]=="private-review" and not w["expiry"] and w["withdrawn"] is False,
+                "Invalid disease workspace")
+        seen.add(key)
+        steps = {s["id"] for s in by_key[key]["steps"]}
+        require(len(steps)==len(by_key[key]["steps"]) and w["population"] in steps and _list(w["topics"]),
+                "Missing population or ambiguous guide step")
+        # Older reusable guides may omit the entire editorial group.
+        extended = any(editorial.intersection(topic) for topic in w["topics"] if isinstance(topic,dict))
+        ids = set()
+        for topic in w["topics"]:
+            fields = {"label","question","limit","reviewer"} | (editorial if extended else set())
+            _record(topic, {"id","step","state","related"} | fields)
+            for field in fields:
+                text = _text(topic[field])
+                if extended:
+                    require(text.strip() and text.isprintable() and not any(c.isnumeric() for c in text)
+                            and not quantity.search(text), "Unbound topic quantity or empty text")
+            if extended:
+                require(topic["reviewerQuestion"].endswith("?") and topic["reviewerQuestion"]!=topic["question"],
+                        "Missing reviewer question")
+            slug = _text(topic["id"])
+            require(re.fullmatch("[a-z][a-z0-9-]*",slug) and slug not in ids, "Invalid topic")
+            ids.add(slug)
+            require((topic["state"]=="guide" and topic["step"] in steps) or
+                    (topic["state"]=="unverified" and topic["step"]==""),
+                    "Unverified evidence destination")
+            _strings(topic["related"])
+        require(w["topics"][0]["id"]=="overview" and
+                all(set(t["related"]) <= ids-{t["id"]} for t in w["topics"]), "Unknown topic destination")
+    return items
 
 
 def _editorial(tables, config):
@@ -380,9 +360,11 @@ def _editorial(tables, config):
     guides = _list(config.get("guides", []))
     studies = set()
     for guide in guides:
-        _record(guide, {"key", "title", "question", "steps"}, {"answer", "decision", "disease"})
-        typed = "disease" in guide
-        if typed:
+        _record(guide, {"key", "title", "question", "steps"}, {"answer", "decision", "disease", "schema"})
+        typed = "schema" in guide
+        require((type(guide.get("schema")) is int and guide["schema"] == 2) if typed else "disease" not in guide,
+                "Unsupported or missing study schema")
+        if "disease" in guide:
             _text(guide["disease"])
         steps = set()
         if {"answer","decision"} & guide.keys():
@@ -398,10 +380,11 @@ def _editorial(tables, config):
         for step in guide["steps"]:
             keys = {"heading", "body", "links", "citations"}
             if typed:
-                keys.update({"id", "tab", "kind", "template", "claims"})
+                keys.update({"id", "tab", "kind", "slots", "editorial", "claims"})
             _record(step, keys)
             _text(step["heading"])
-            _text(step["body"], paragraphs=True)
+            if not typed:
+                _text(step["body"], paragraphs=True)
             _strings(step["citations"])
             for link in _list(step["links"]):
                 _text(link["label"])
@@ -482,7 +465,7 @@ def build(archive, settings, output, *, input_sha256, config_sha256, review_only
     raw = settings.read_bytes()
     require(sha256(raw).hexdigest() == config_sha256, "Input differs from approved configuration")
     config = _json(raw.decode("utf-8-sig"))
-    _record(config, {"version", "run_id", "build_id", "profile", "vocabulary"}, {"guides", "synonyms", "help", "discovery"})
+    _record(config, {"version", "run_id", "build_id", "profile", "vocabulary"}, {"guides", "synonyms", "help", "discovery", "workspaces", "registry_missing_policy"})
     require(type(config["version"]) is int and config["version"] == 1, "Unsupported config version")
     with tempfile.TemporaryDirectory(dir=output.parent, prefix=".reader-") as work:
         source, site = Path(work) / "screened", Path(work) / "site"
@@ -520,15 +503,17 @@ def build(archive, settings, output, *, input_sha256, config_sha256, review_only
                   "The original files stay under separate review. Check reader-manifest.json before use.\n"
                   "Decision " + decision["state"] + "  " + decision["decision_sha256"] + "\n")
         sizes, _, _ = project(tables, site, profile, guides, help_text, synonyms, decision=decision,
+                              workspaces=_workspaces(config.get("workspaces",[]),guides,profile["revision"]),
                               expected_decision_sha256=approved_decision_sha256)
         index = json.loads((site / "reader-index.js").read_text(
             encoding="utf-8").removeprefix("window.evidenceIndex=").removesuffix(";\n"))
         # File-mode search loads the source and job lists, field terms and test indexes.
         opening = sum((site / name).stat().st_size for name in (*WEB, "reader-index.js"))
-        opening += sum(sizes[key] for key in ("source-list", "job-list", *index["fields"], *index["tests"]))
+        opening += sum(sizes[key] for key in ("source-list", "job-list", "owner-sets", *index["fields"], *index["tests"]))
         require(opening <= 524288, "Opening byte budget exceeded")
         code = {name: package.digest(ROOT / "screened" / name)
-                for name in ("build.py", "validate.py", "joint.py", "package.py", "project.py", "contract.py", "__init__.py")}
+                for name in ("build.py", "facts.py", "validate.py", "joint.py", "package.py", "project.py",
+                             "contract.py", "__init__.py")}
         code.update(component_hashes)
         pin = package.seal(site, dict(schema_version=1, revision=profile["revision"], run_id=config["run_id"],
                            review_only=restricted, disclosure_hold=held, release_state=decision["state"],
