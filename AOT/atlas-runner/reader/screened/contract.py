@@ -262,9 +262,9 @@ def release_decision(t, *, revision, input_sha256, profile_sha256,
     held = disclosure_review_required(t, registry_review=registry_review) or disclosure_hold
     require(type(t) is _ValidatedTables, "Missing validated registry binding")
     proof = t.registry_review
-    if any(row["summary_method"] == "complete_reviewed_recorded_codes"
-                        and row["policy_version"] == "registry-summary-v2"
-                        for row in t["registry_field_summaries"]):
+    # Every supported registry product, even a numeric no-value assessment,
+    # needs independent provenance. Method labels cannot waive this check.
+    if t["registry_field_summaries"]:
         require(proof.archive and proof.profiles, "Missing authenticated registry settings")
     require((not proof.archive or input_sha256 == proof.archive)
             and (not proof.profiles or profile_sha256 in proof.profiles), "Wrong registry review profile")

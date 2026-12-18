@@ -6,6 +6,72 @@ Runtime and storage are linear in the number of published groups.
 """
 from __future__ import annotations
 
+from collections import Counter
+import re
+
+
+def _integer_bins(categories):
+    """The reviewed crosswalk asserts identity of canonical integer tokens.
+
+    The repeated-form producer groups only unsigned strings up to six
+    digits. Negative and longer integers enter its unrecognised bin.
+    """
+    counts = Counter()
+    for cell in categories:
+        token = cell["code"]
+        if type(token) is not str or not re.fullmatch(r"0|-?[1-9][0-9]*", token):
+            return None
+        if token.startswith("-") or len(token) > 6:
+            label = "unrecognised"
+        elif token in ("0", "1"):
+            label = "one" if token == "1" else "zero"
+        else:
+            label = "two_to_four" if int(token) <= 4 else "five_plus"
+        counts[label] += cell["n"]
+    return counts
+
+
+def assess_registry_partition(owner, bins, *, entirely_missing, k, registry_floor, categories=None):
+    """Check a complete v1 partition and a coextensive reviewed registry.
+
+    The caller proves identical key, population and NULL predicate. People
+    may occupy several recorded bins. Their sum only bounds the union.
+    Only the missing group has a known exclusive margin in general.
+    """
+    records, people, repeaters = owner
+    available = {name: part for name, part in bins.items() if name != "missing"}
+    absent_records, any_missing, _ = bins.get("missing", (0, 0, 0))
+    recorded = people - entirely_missing
+    mixed = any_missing - entirely_missing
+    memberships = [p for _, p, _ in available.values()]
+    if not (0 <= mixed <= min(recorded, repeaters) and
+            max(memberships, default=0) <= recorded <= sum(memberships)):
+        return "invalid"
+    # The v1 producer screens exclusive, shared and outside-surplus
+    # margins before permitting a complete partition. A mandatory failure
+    # here contradicts the asserted producer even for a private build.
+    surplus = records - absent_records - recorded
+    if (surplus < 0 or bool(recorded) != (records > absent_records) or
+            any(0 < n < k for n in (mixed, entirely_missing, recorded, surplus))):
+        return "invalid"
+    # Under the independent crosswalk each recognised person occupies
+    # exactly one bin even if they repeat there. Unknown and conflicting
+    # people can add membership in a bin. Never add those across bins.
+    margins = [mixed, recorded - mixed, repeaters - mixed, surplus]
+    if categories is not None:
+        known = _integer_bins(categories)
+        if known is None or not known.keys() <= available.keys():
+            return "invalid"
+        unresolved = recorded - sum(known.values())
+        for name, (_, people_in_bin, _) in available.items():
+            additional = people_in_bin - known[name]
+            if not 0 <= additional <= unresolved:
+                return "invalid"
+            margins.extend((additional, unresolved - additional))
+    if any(0 < n < registry_floor for n in margins):
+        return "hold"
+    return "clear"
+
 
 def _feasible(owner, groups, remaining):
     """Cover repeaters by a repetition in a group or two different groups.

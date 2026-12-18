@@ -1,5 +1,6 @@
 """Exhaustive fictional scalar assignments, independent of production bounds."""
 from collections import defaultdict
+from functools import lru_cache
 from itertools import combinations_with_replacement
 from typing import NamedTuple
 import unittest
@@ -95,6 +96,29 @@ def all_margins(max_people=5, max_rows=9):
                         yield Margins(people, records, repeated, a, b - a, c - b, people - c, available)
 
 
+@lru_cache(maxsize=None)
+def enumerated_tail(total, slots, minimum=0):
+    """Possible numbers strictly above average over all allocations.
+
+    Add one slot at a time, keeping reachable (sum, headcount) pairs.
+    No quotient, frequency bound or production helper enters this oracle.
+    """
+    states = {(0, 0)}
+    # Counts are permutation invariant. Put mandatory positive slots
+    # first without loss of generality.
+    for i in range(slots):
+        states = {(used + n, count + int(n * slots > total))
+                  for used, count in states for n in range(int(i < minimum), total - used + 1)}
+    return frozenset(count for used, count in states if used == total)
+
+
+def surplus_tails(m, assignments):
+    yield enumerated_tail(m.available - m.valid - m.unknown - 2*m.conflicts,
+                          min(m.repeated, m.people - m.missing), min(w.above_minimum for w in assignments))
+    yield enumerated_tail(m.records - m.available - m.missing, m.repeated,
+                          min(w.above_missing_minimum for w in assignments))
+
+
 class ExhaustiveSupport(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -122,7 +146,8 @@ class ExhaustiveSupport(unittest.TestCase):
                 if assignments:
                     # The same group must be small across all possible assignments.
                     forced = any(all(0 < count < k for count in group)
-                                 for group in (repeaters, extras, missing_extras, twice, complement, only_once))
+                                 for group in (repeaters, extras, missing_extras, twice, complement,
+                                               only_once, *surplus_tails(margins, assignments)))
                     expected = "hold" if forced else "clear"
                 self.assertEqual(assess_support(**margins._asdict(), k=k), expected, (margins, k))
 
@@ -175,6 +200,98 @@ class ExhaustiveSupport(unittest.TestCase):
         impossible = Margins(1, 1, 0, 0, 0, 1, 0, 1)
         self.assertIn(impossible, unequal)
         self.assertEqual(assess_support(**impossible._asdict(), k=2), "invalid")
+
+
+class TailSafety(unittest.TestCase):
+    def check_grid(self, grid, expected):
+        from screened.registry_bounds import assess_support
+
+        misses = []
+        forced = 0
+        for repeats, valid, extra in grid:
+            outcomes = enumerated_tail(extra, min(valid, repeats))
+            verdict = assess_support(people=100, records=100+4*repeats, repeated=repeats, valid=valid,
+                                     unknown=0, missing=100-valid, conflicts=0, available=valid+extra, k=5)
+            self.assertNotEqual(verdict, "invalid")
+            if min(outcomes) > 0 and max(outcomes) < 5:
+                forced += 1
+                if verdict != "hold":
+                    misses.append((repeats, valid, extra))
+            elif verdict == "hold":
+                # This grid also contains a mirrored missing-surplus tail
+                # and the existing partial two-row partition.
+                other = enumerated_tail(4*repeats-extra, repeats)
+                self.assertTrue((min(other) > 0 and max(other) < 5) or
+                                (0 < repeats-extra < 5), (repeats, valid, extra))
+        self.assertEqual((len(grid), forced), expected)
+        self.assertEqual(misses, [])
+
+    def test_full_repeater_grid(self):
+        self.check_grid([(r, 60, t) for r in range(5, 13) for t in range(4*r+1)], (280, 53))
+
+    def test_limited_contributor_grid(self):
+        self.check_grid([(10, v, t) for v in range(5, 9) for t in range(5, 11)], (24, 10))
+
+    def test_tail_by_integer_allocations(self):
+        from screened import registry_bounds
+
+        self.assertTrue(hasattr(registry_bounds, "forced_small_tail"))
+        check = registry_bounds.forced_small_tail
+        for slots in range(1, 13):
+            for total in range(4*slots+1):
+                counts = enumerated_tail(total, slots)
+                for k in (1, 2, 3, 5, 7):
+                    self.assertIs(check(total, slots, k), min(counts) > 0 and max(counts) < k)
+        self.assertIs(check(0, 0, 5), False)
+        self.assertIs(check(10**60, 5, 5), False)
+        self.assertIs(check(10**60 + 1, 5, 5), True)
+        self.assertIs(check(10, 9, 5), False)  # No forced small named side.
+        for values in ((1, 0, 5), (1, -1, 5), (-1, 2, 3), (0, 1, 0), (False, 1, 1), (2, 3.0, 5)):
+            with self.assertRaises(ValueError):
+                check(*values)
+
+    def test_class_minima_and_independent_missing_pool(self):
+        from screened.registry_bounds import assess_support
+
+        for valid, unknown, conflicts in ((0, 5, 0), (0, 0, 5), (2, 1, 2), (5, 0, 0)):
+            first = valid + unknown + 2 * conflicts
+            for extra, expected in ((5, "clear"), (6, "hold"), (10, "clear")):
+                actual = assess_support(people=100, records=140, repeated=10, valid=valid, unknown=unknown,
+                                        missing=95, conflicts=conflicts, available=first + extra, k=5)
+                self.assertEqual(actual, expected, (valid, unknown, conflicts, extra))
+        # Six extra missing rows could belong to six different repeaters,
+        # even with only five people having a recorded value.
+        self.assertEqual(assess_support(people=100, records=116, repeated=10, valid=5, unknown=0,
+                                        missing=95, conflicts=0, available=15, k=5), "clear")
+
+    def test_minimum_positive_slots_from_independent_assignments(self):
+        from screened.registry_bounds import forced_small_tail
+
+        for slots in range(1, 10):
+            for total in range(3*slots+1):
+                for minimum in range(min(total, slots)+1):
+                    counts = enumerated_tail(total, slots, minimum)
+                    for k in (2, 3, 5, 6):
+                        self.assertIs(forced_small_tail(total, slots, k, minimum_positive=minimum),
+                                      min(counts) > 0 and max(counts) < k, (slots, total, minimum, k))
+        for minimum in (-1, 1.5, True, 6):
+            with self.assertRaises(ValueError):
+                forced_small_tail(5, 10, 5, minimum_positive=minimum)
+        with self.assertRaises(ValueError):
+            forced_small_tail(20, 5, 5, minimum_positive=6)
+
+    def test_six_obligatory_recorded_contributors(self):
+        # Five spare missing records cannot provide second rows to more
+        # than five of the eleven repeaters. All six recorded people then
+        # repeat. Five people with at least three extra recorded rows
+        # would consume fifteen extras, leaving none for the sixth.
+        for available, records, expected in ((21, 120, HOLD), (21, 121, ACCEPT), (22, 121, ACCEPT)):
+            with self.subTest(available=available, records=records):
+                rows = registry(available, "integer", records=records, repeats=11)
+                rows["registry_field_summaries"][0].update(n_valid=6, n_missing=94,
+                                                           category_counts_json='[{"code":"1","n":6}]')
+                self.assertEqual(decisions(rows, reviewed(rows)), expected)
+                self.assertEqual(decisions(rows, None), ACCEPT)
 
 
 class RegistryOracle(unittest.TestCase):

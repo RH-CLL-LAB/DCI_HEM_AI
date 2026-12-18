@@ -22,7 +22,12 @@ def load(rows):
         source = Path(work) / "fixture"
         make_site(source, rows)
         package.verify_tree(source, "public-manifest.json")
-        return validate(source, vocabulary=VOCABULARY)
+        from test_build import build, sample
+        import json
+        args = sample(Path(work)/"signed", rows)
+        return build._read_inputs(args["archive"], args["input_sha256"],
+                                  json.loads(args["settings"].read_bytes()), Path(work)/"checked",
+                                  profile_sha256=args["config_sha256"], settings_bytes=args["settings"].read_bytes())
 
 
 def key_for(table, row):
@@ -30,7 +35,9 @@ def key_for(table, row):
 
 
 def decision_for(t, **options):
-    settings = dict(revision="fiction-2", input_sha256="a"*64, profile_sha256="b"*64,
+    proof = t.registry_review
+    settings = dict(revision="fiction-2", input_sha256=proof.archive or "a"*64,
+                    profile_sha256=proof.profiles[0] if proof.profiles else "b"*64,
                     review_only=False, disclosure_hold=False)
     return release_decision(t, **{**settings, **options})
 

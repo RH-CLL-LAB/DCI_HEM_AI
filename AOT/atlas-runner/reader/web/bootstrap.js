@@ -4,7 +4,7 @@ const readReaderRoute = (() => {
   const index = window.evidenceIndex;
   const d = index?.decision, page = document.body.dataset;
   const allowed={
-    '':'',content:'',home:'',landscape:'',diseases:'',disease:'d topic',matrix:'source',oversight:'',downloads:'',
+    '':'',content:'',home:'',landscape:'',diseases:'',disease:'d topic',matrix:'source',oversight:'disease domain owner resolution status start',downloads:'',
     source:'source',field:'source field',missing:'source field',check:'id',links:'pair',
     studies:'study done step',help:'page',practice:'task',
     test:'code owners source field metric decision',

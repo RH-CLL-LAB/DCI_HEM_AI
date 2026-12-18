@@ -73,6 +73,50 @@ def paired():
     return results
 
 
+def tail_cases():
+    """New builder decisions, separate from the thirty earlier controls."""
+    for extra, expected in ((5, ACCEPT), (6, HOLD), (9, HOLD), (10, ACCEPT)):
+        rows = registry(60, "integer", records=105 + extra, repeats=5)
+        yield f"source surplus {extra}", withheld(withheld(rows), summary=True), expected, None
+    for n, expected in ((50, ACCEPT), (51, HOLD)):
+        # All twenty source repeaters can have five rows each. The
+        # descriptor alone has five repeaters among forty people.
+        rows = registry()
+        rows["test-coverage"] = []
+        rows["source-populations"][0]["repeated"] = 20
+        rows["aggregate-products"][0].update(record_count=n, repeated=5, share_of_eligible=str(n/160))
+        yield f"descriptor repeat support {n}", rows, expected, None
+    for direction in ("available", "missing"):
+        for extra, expected in ((4, HOLD), (5, ACCEPT), (6, HOLD), (9, HOLD), (10, ACCEPT)):
+            count = 60 + (extra if direction == "available" else 20 - extra)
+            rows = registry(count, "integer", records=120, repeats=5)
+            yield f"{direction} tail {extra}", rows, expected, reviewed(rows)
+        # Six to eight repeaters isolate one forced side. Nine is the
+        # first case whose above-average group could contain five people.
+        for r in range(6, 10):
+            count = 60 + (r+1 if direction == "available" else 3*r-1)
+            rows = registry(count, "integer", records=100+4*r, repeats=r)
+            yield f"{direction} threshold {r}", rows, HOLD if r < 9 else ACCEPT, reviewed(rows)
+        rows = registry(66 if direction == "available" else 74, "integer", records=120, repeats=5)
+        reviewed(rows)
+        yield f"{direction} tail unpinned", rows, ACCEPT, None
+    for n, expected in ((10, ACCEPT), (11, HOLD), (15, ACCEPT)):
+        # Ten repeaters, but at most five can contribute recorded extras.
+        rows = registry(n, "integer", records=140, repeats=10)
+        rows[REGISTRY][0].update(n_valid=5, n_missing=95, category_counts_json='[{"code":"1","n":5}]')
+        yield f"recorded contributor limit {n}", rows, expected, reviewed(rows)
+
+
+def tail_paired():
+    results = []
+    for name, rows, expected, policy in tail_cases():
+        actual = decisions(rows, policy)
+        if actual != expected:
+            raise AssertionError("Wrong repeat support or reason for " + name)
+        results.append(dict(id=name, ordinary=actual[0][0], private=actual[1][0]))
+    return results
+
+
 def _parts(rows):
     """Reproduce the CSV representation for isolated support checks."""
     def row(table, index):
@@ -99,6 +143,10 @@ class RegistryDisclosure(unittest.TestCase):
 
     def test_unequal_surplus_bounds(self):
         self.check_cases(_unequal())
+
+    def test_tail_risk_and_comparable_controls(self):
+        self.assertEqual(len({case[0] for case in tail_cases()}), 29)
+        self.check_cases(tail_cases())
 
     def test_stricter_summary_minimum(self):
         # Six conflicting people is itself releasable at this field's floor.

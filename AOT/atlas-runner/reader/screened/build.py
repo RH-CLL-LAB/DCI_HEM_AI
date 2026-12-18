@@ -17,7 +17,7 @@ from .package import require, write
 from .project import KEYS, project
 from .contract import release_decision
 from .facts import resolve_fact, render_fact
-from .validate import SCHEMAS, _json, validate, disclosure_review_required
+from .validate import SCHEMAS, _json, _validate_stage, disclosure_review_required
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -131,7 +131,7 @@ def _read_inputs(archive, expected, config, stage, *, profile_sha256=None, setti
         sha256(raw.encode()).hexdigest() for raw in
         (package.encode(config), package.encode(config)+"\n", json.dumps(config, indent=2, ensure_ascii=False)))
     require(profile_sha256 is None or profile_sha256 in profiles, "Unbound profile")
-    tables = validate(stage, vocabulary=vocabulary, _archive=expected, _profiles=profiles, **options)
+    tables = _validate_stage(stage, vocabulary=vocabulary, _archive=expected, _profiles=profiles, **options)
     _record(tables["rebuild-contract"], {
         "version", "run_id", "build_id", "collection", "threshold", "numeric_people",
         "historical_operations", "additional_checks", "source_key", "field_key",
@@ -333,10 +333,26 @@ def _workspaces(items, guides, revision):
                 "Missing population or ambiguous guide step")
         # Older reusable guides may omit the entire editorial group.
         extended = any(editorial.intersection(topic) for topic in w["topics"] if isinstance(topic,dict))
+        structured = any(isinstance(t,dict) and "clinical" in t for t in w["topics"])
         ids = set()
         for topic in w["topics"]:
             fields = {"label","question","limit","reviewer"} | (editorial if extended else set())
-            _record(topic, {"id","step","state","related"} | fields)
+            _record(topic, {"id","step","state","related"} | fields | ({"clinical"} if structured else set()))
+            if structured:
+                clinical = topic["clinical"]
+                prose = ("population", "observation", "timing", "domain")
+                _record(clinical, set(prose) | {"route","en","da"})
+                require(clinical["route"] in ("screened","documents","future"), "Unknown evidence gap")
+                values = [clinical[name] for name in prose]
+                for lang in ("en","da"):
+                    terms = _strings(clinical[lang])
+                    require(0 < len(terms) <= 12 and len(set(t.casefold() for t in terms)) == len(terms),
+                            "Missing or ambiguous topic terms")
+                    values.extend(terms)
+                for value in values:
+                    require(_text(value) == value.strip() and value and value.isprintable()
+                            and not any(c.isnumeric() for c in value) and not quantity.search(value),
+                            "Unbound clinical quantity or empty text")
             for field in fields:
                 text = _text(topic[field])
                 if extended:
@@ -520,6 +536,7 @@ def build(archive, settings, output, *, input_sha256, config_sha256, review_only
         # File-mode search loads the source and job lists, field terms and test indexes.
         opening = sum((site / name).stat().st_size for name in (*WEB, "reader-index.js"))
         opening += sum(sizes[key] for key in ("source-list", "job-list", "owner-sets", *index["fields"], *index["tests"]))
+        opening += sizes.get("topic-index",0)
         require(opening <= 524288, "Opening byte budget exceeded")
         code = {name: package.digest(ROOT / "screened" / name)
                 for name in ("build.py", "facts.py", "validate.py", "registry_bounds.py", "joint.py", "package.py", "project.py",

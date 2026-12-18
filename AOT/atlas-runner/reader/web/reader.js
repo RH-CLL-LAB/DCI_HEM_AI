@@ -7,7 +7,7 @@ const locked=X.decision.state!=='approved';
 const restriction='Private review only · '+(X.decision.disclosure_hold?'Disclosure hold':'Release unconfirmed')+' · Do not distribute';
 if(locked)document.querySelector('a[href="#downloads"]').textContent='Evidence inventory';
 if(!locked)document.querySelector('#documents').innerHTML='<a href="reader-manifest.json">Reader manifest</a> · <a href="catalogue.json">Metadata catalogue</a> · ';
-const tabs={home:'Home',diseases:'Diseases',landscape:'Clinical data',studies:'Study guides',sources:'Sources',oversight:'Review'};
+const tabs={home:'Home',diseases:'Diseases',landscape:'Clinical data',studies:'Studies',oversight:'Review'};
 const $=q=>document.querySelector(q);
 const e=x=>String(x??'').replace(/[<>"'&]/g,c=>({'<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;','&':'&amp;'}[c]));
 const plain=x=>e(x||'Unresolved').replaceAll('_',' ');
@@ -72,7 +72,7 @@ function load(key){
  return entry.promise;
 }
 const all=async keys=>(await Promise.all(keys.map(load))).flat();
-const norm=x=>String(x??'').toLowerCase().normalize('NFD').replace(/\p{M}/gu,'').replaceAll('ø','o').replaceAll('æ','ae').replace(/[^a-z0-9]+/g,' ').trim();
+const norm=x=>String(x??'').toLowerCase().normalize('NFD').replace(/\p{M}/gu,'').replaceAll('ø','o').replaceAll('æ','ae').replace(/[^\p{L}\p{N}\p{M}]+/gu,' ').trim();
 const matcher=q=>{const words=norm(q).split(' ');return x=>words.every(w=>x.includes(w))};
 const sourceMenu=['source','Source',X.sources.slice().sort()];
 const unique=(arr,key)=>[...new Set(arr.map(x=>x[key]).filter(Boolean))].sort();
@@ -142,7 +142,7 @@ function hintPanel(hint,view,query){
   small('Your search · '+e(query))+text(e(hint.body))+(controls.length?links(...controls):'')+
   small('Search suggestions cannot establish an observation or a clinical mapping.')+'</section>';
 }
-function directory(entries,filters=[],placeholder='Search this view'){
+function directory(entries,filters=[],placeholder='Search this view',index=[]){
  return {html:`<div class="toolbar"><label>${e(placeholder)}<input type="search" id="query" autocomplete="off" spellcheck="false" maxlength="160"></label>${filters.map(([k,label,options])=>`<label>${e(label)}<select id="${e(k)}"><option value="">All</option>${options.map(x=>`<option value="${e(x)}">${plain(x)}</option>`).join('')}</select></label>`).join('')}<button id="clear" type="button">Clear</button></div><div id="results"></div>`,
  bind(params,view){
   const search=$('#query'), out=$('#results');
@@ -196,9 +196,11 @@ function directory(entries,filters=[],placeholder='Search this view'){
     if(selected.length)filtered.push({...r,html:()=>r.html(selected,controls.some(([,c])=>c.value))});
    }
    function direct(x){
-    if(!q||view==='reference')return false;
+    if(!q||view==='reference'||ambiguous)return false;
     if(scoped)return !conflict&&x===scoped[0];
     if(identifier)return x.id===raw&&x.kind!=='Absent identity';
+    // Word folding supports discovery only. Do not lose punctuation, a unit or a qualifier on Enter.
+    if(!hint&&raw.normalize('NFC')!==String(x.heading||'').trim().toLowerCase().normalize('NFC'))return false;
     return hint?hint.intent==='term'&&!qualifiers.length&&needles.includes(x.title):x.title===q;
    }
    function score(x){
@@ -226,8 +228,21 @@ function directory(entries,filters=[],placeholder='Search this view'){
    if(page)update.set('start',page);
    saveView('query',search.value,'#'+view+(update.size?'?'+update:''));
    const choose=scoped&&!hint&&(conflict||!filtered.length);
-   out.innerHTML=(choose?note('Check the exact source and field. Clear conflicting filters or choose a result explicitly.'):'')+
+   if(view==='find'&&out.childNodes.length&&recallView('preview'))saveView('preview','');
+   const dictionary=view==='find'&&$('#kind').value==='Field';
+   const groups=view==='find'?clinicalMatches(index,q)+'<h2>Sources, fields and measurements <span>('+num(filtered.length)+')</span></h2>':'';
+   out.innerHTML=groups+(choose?note('Check the exact source and field. Clear conflicting filters or choose a result explicitly.'):'')+
     hintPanel(hint,view,search.value)+`<div class="pager"><span role="status">${num(filtered.length)} matches${filtered.length?` · ${page+1}–${Math.min(filtered.length,page+20)}`:''}</span><div><button id="previous" ${page?'':'disabled'}>Previous</button> <button id="next" ${page+20<filtered.length?'':'disabled'}>Next</button></div></div>`+(hint&&!filtered.length?small('No direct matches in this selection. Review the guidance above.'):list(filtered.slice(page,page+20).map(result)));
+   if(dictionary){
+    const rows=out.querySelector('.list');
+    if(rows){
+     rows.insertAdjacentHTML('beforebegin','<div class="master"><aside id="field-preview" aria-label="Field detail" tabindex="-1">'+small('Choose Preview beside a field to inspect its definition and record coverage here.')+'</aside></div>');
+     const frame=out.querySelector('.master');frame.prepend(rows);
+     for(const b of rows.querySelectorAll('[data-preview]')){
+      b.hidden=false;b.onclick=()=>previewField(b);
+     }
+    }
+   }
    $('#previous').onclick=()=>display(page-20,true);$('#next').onclick=()=>display(page+20,true);
    if(move)search.focus();
   }
@@ -242,6 +257,11 @@ function directory(entries,filters=[],placeholder='Search this view'){
   controls.forEach(([,c])=>c.onchange=()=>display());
   $('#clear').onclick=()=>{controls.forEach(([,c])=>c.value='');search.value='';display(0,true)};
   display(Number(params.get('start')||0));
+  const preview=recallView('preview');
+  if(view==='find'&&preview){
+   const b=[...out.querySelectorAll('[data-preview]')].find(x=>!x.hidden&&x.dataset.preview===preview.key);
+   if(b)return previewField(b,preview.field);
+  }
  }};
 }
 const withDirectory=(intro,dir)=>({...dir,html:intro+dir.html});
@@ -336,24 +356,72 @@ function testItems(index,jobs){
   });
   return {owners,exact:code,heading:label,boost:10,html:(selected,filtered)=>{
    const args=selected.length===1||selected.length<owners.length||filtered?selectionArgs(code,selected):{code};
-   const lines=selected.map(x=>e(x.source+' · '+x.field)+' '+tag(x.metric||'Availability')).join('<br>');
+   const lines=selected.map(x=>e(x.source+' · '+x.field)+' '+tag(x.metric||'Availability')).join('<br>')+'<br>'+tag('Descriptor observations confirmed');
    return row(a(label,'test',args),e([code,system].filter(Boolean).join(' · '))+'<br>'+lines+(system?small('System from reference terminology. Confirm specimen and unit in each source.'):'')+(P.aliases[code]?small('Search aid · '+e(P.aliases[code])):''));
   }};
  });
+}
+const states={screened:'Existing screened evidence',documents:'Documentary review',future:'Future NGC analysis'};
+function fieldStatus([summary,privacy]){
+ if(/withheld/.test(privacy))return 'Availability withheld';
+ if(/failed|timeout|unsuccessful/.test(privacy))return 'Assessment unsuccessful';
+ return privacy==='screened_counts'?'Availability assessed':'Field exists';
+}
+function recordBar(f){
+ if(f.availability_privacy_status!=='screened_counts'||!f.n_rows||!Number(f.n_rows)||!f.n_available)return '';
+ const label='Recorded rows in '+f.source_name+'.'+f.column_name+' · '+num(f.n_available)+' of '+num(f.n_rows)+' source records';
+ return small(e(label))+'<progress max="'+e(f.n_rows)+'" value="'+e(f.n_available)+'" aria-label="'+e(label)+'"></progress>';
+}
+async function previewField(button,snapshot=null){
+ const panel=$('#field-preview'), ticket=crypto.randomUUID();
+ panel.dataset.request=ticket;
+ if(!snapshot)saveView('preview','');
+ const n=Number(button.dataset.preview), target=button.closest('.row').querySelector('a');
+ panel.innerHTML=small('Opening field…');
+ try{
+  const f=snapshot||(await load('field-'+Math.floor(n/X.fieldStep)))[n%X.fieldStep][0];
+  if(ticket!==panel.dataset.request||!button.isConnected)return;
+  const {source_name:s,column_name:name}=f;
+  if(target.hash!==href('field',{source:s,field:name}))throw Error();
+  if(!snapshot)saveView('preview',Object.freeze({key:button.dataset.preview,field:Object.freeze({...f})}));
+  panel.innerHTML='<h3>'+e(s+'.'+name)+'</h3>'+tag(fieldStatus([f.registry_summary_status,f.availability_privacy_status]))+
+   recordBar(f)+text(e(f.definition||'Definition unverified'))+facts([['Observation',plain(f.row_grain)],['Date meaning',plain(f.date_meaning)],['Stored unit',plain(f.stored_unit_status)]])+
+   fieldLink(s,name,'Full field evidence')+cite('field-evidence',s+' / '+name);
+ }catch{panel.innerHTML=note('Field unavailable. Reselect the exact field to retry.')}
+ if(ticket!==panel.dataset.request||!button.isConnected)return;
+ if(!snapshot){panel.focus({preventScroll:true});revealTarget(panel)}
+}
+function clinicalMatches(index,q){
+ if(!index.length)return '';
+ const words=q.split(' ').filter(Boolean);
+ const hits=[];
+ for(const [d,revision,topics,disease] of index){
+  if(revision!==X.identity[2]||!X.workspaces.includes(d)||!disease)throw Error();
+  const names=norm([disease,...topics[0][3],...topics[0][4]].join(' ')).split(' ').filter(x=>x!=='research'&&x!=='registry');
+  for(const [id,label,status,en,da] of topics){
+   const terms=norm([label,...en,...da].join(' ')).split(' ');
+   if(!words.length||!words.every(w=>names.includes(w)||terms.includes(w)))continue;
+   hits.push('<a class="topic-hit" href="'+e(diseaseHref(d,id))+'"><b>'+e(disease+' · '+label)+'</b>'+
+    tag(status==='unverified'?'Definition unverified':'Clinical question')+'</a>');
+  }
+ }
+ return '<section class="topic-hits"><h2>Clinical topics <span>('+hits.length+')</span></h2>'+
+  (hits.length?hits.join(''):small(q?'No reviewed topic matches this wording. '+a('Browse diseases','diseases'):a('Browse clinical questions','diseases')))+'</section>';
 }
 async function search(params){
  const rows=(await all(X.fields)).map(([i,col,title,terms,key])=>{
   if(!Number.isInteger(key)||!Object.hasOwn(X.fieldStates,key))throw Error();
   return [i,col,title,terms,X.fieldStates[key]];
  }), data=await load('source-list'), jobs=await load('job-list');
- const items=rows.map(([i,col,title,terms,status])=>({source:X.sources[i],kind:'Field',exact:col,heading:title,terms:[X.sources[i],col,title,terms].join(' '),boost:status==='published'?20:0,
- html:()=>row(fieldLink(X.sources[i],col,title||col),e(X.sources[i]+'.'+col)+' · '+e(terms?'Topic, phase or reviewed search terms · '+terms:'Exact field'),tag(status||'Field'))}));
+ const index=X.workspaces?.length?await load('topic-index'):[];
+ const items=rows.map(([i,col,title,terms,status],n)=>({source:X.sources[i],kind:'Field',exact:col,heading:title,terms:[X.sources[i],col,title,terms].join(' '),boost:status[0]==='published'?20:0,
+ html:()=>row(fieldLink(X.sources[i],col,title||col),e(X.sources[i]+'.'+col)+' · '+e(terms?'Topic, phase or reviewed search terms · '+terms:'Exact field'),tag(fieldStatus(status))+(status[0]?tag('Registry · '+status[0]):'')+'<button type="button" class="preview" hidden data-preview="'+n+'" aria-label="Preview '+e(X.sources[i]+'.'+col)+'">Preview</button>')}));
  const other=jobs.filter(j=>j.state==='field_absent').map(j=>({exact:j.field,source:j.source,kind:'Absent identity',boost:-150,terms:j.source+' '+j.field,
- html:()=>row(a(j.field,'check',{id:j.id}),e(j.source)+' · No field profile. Never substitute by name.',tag(j.state))}));
+ html:()=>row(a(j.field,'check',{id:j.id}),e(j.source)+' · No field profile. Never substitute by name.',tag('Field absent'))}));
  const records=sourceRows({rows:data}).concat(items,testItems(await testIndex(),jobs),other);
- return withDirectory(head('Evidence directory','What is recorded?','Search by clinical term, source, field or test code. Use clinical terms only. Keep personal details out of searches.')+
- feature()+small('Search includes screened tests and reviewed synonyms. '+a('Search the full terminology reference','reference')+' for definitions regardless of observed use.'),
- directory(records,[['kind','Look in',['Field','Measurement','Source','Absent identity']],sourceMenu],'Search terms and exact names'));
+ return withDirectory(head('Clinical data','Search the Atlas')+
+ small('Use clinical terms only. Keep personal details out of searches. '+a('Reference definitions','reference')+' · '+a('Field dictionary','find',{kind:'Field'})),
+ directory(records,[['kind','Look in',['Field','Measurement','Source','Absent identity']],sourceMenu],'Search terms and exact names',index));
 }
 
 function groupsTable(rows,kind,eligible){
@@ -495,7 +563,7 @@ async function test(params){
    '<div class="scope">'+small('<strong>'+(scope.denominator==='whole_source'?'Whole source':plain(scope.denominator))+'</strong> · '+num(scope.people)+' people · Eligible source records · '+num(scope.eligible))+
    text(e(channel[2]||'Confirm row meaning'))+tag(j.screen)+tag(target.local_group)+'</div>'+
    '<div class="result-counts">'+table(['Evidence','Records','Distinct people','People with repeats'],values.map(([kind,r])=>[kind,
-    ...['record_count','person_count','repeated'].map((key,i)=>'<span aria-hidden="true">'+['Records','Distinct people','People with repeats'][i]+'</span><b>'+num(r?.[key])+'</b>')]),label)+'</div>'+
+    ...['record_count','person_count','repeated'].map((key,i)=>'<small class="count-context" aria-hidden="true">'+e(s+'.'+j.field+' · '+code+' · '+kind)+'</small><span aria-hidden="true">'+['Records','Distinct people','People with repeats'][i]+'</span><b>'+num(r?.[key])+'</b>')]),label)+'</div>'+
    facts([['Specimen',e(specimens.join(', ')||'Unconfirmed')],['Stored unit',plain(channel[3])+' · '+e(units.join(', ')||'No observed unit supplied')],
           ['Reference unit',e(ref?.unit||'Unavailable')],['Timing','Verify specimen collection and administration dates separately']])+
    links(chip('Assessment','check',{id:j.id}),chip('Source population','source',{source:s}))+
@@ -550,7 +618,7 @@ async function field(params){
  if(f.source_name!==s||f.column_name!==name)throw Error();
  const jobs=await load('jobs'), own=jobs.filter(j=>j.source===s&&j.field===name);
  let html=head('Field profile',f.display_name||name,s+'.'+name)+sourceNav(s)+text(e(f.definition))+
- panel('Record availability',tag(f.availability_privacy_status)+metrics(['Source rows',f.n_rows],['Recorded rows',f.n_available],['Missing rows',f.n_missing])+small(e(f.row_grain)+' Counts describe records. People can repeat.')+cite('field-evidence',s+' / '+name));
+ panel('Record availability',tag(f.availability_privacy_status)+recordBar(f)+metrics(['Source rows',f.n_rows],['Recorded rows',f.n_available],['Missing rows',f.n_missing])+small(e(f.row_grain)+' Counts describe records. People can repeat.')+cite('field-evidence',s+' / '+name));
  if(r){
   const cats=JSON.parse(r.category_counts_json||'[]');
   html+=panel('Registry people',tag(r.summary_status)+(r.denominator_n?metrics(['Registry people',r.denominator_n],['Recognised',r.n_valid],['Missing',r.n_missing],['Unrecognised',r.n_unrecognised],['Conflicting',r.n_conflicting]):note('Person counts were not released.'))+
@@ -673,15 +741,19 @@ async function relationships(params){
   if(pair.cardinality==='no_matches')body+=note('No shared people were found in this all-time comparison. Both source populations were assessed.');
   if(pair.cardinality==='mixed_direction')body+=note('Records repeat on each side for different matched people. No matched person repeats on both sides.');
   body+=metrics(['Shared people',pair.shared],['People · '+names.left,pair.people_left],['People · '+names.right,pair.people_right]);
+  const ratios=[];
   for(const side of ['left','right']){
    const percent=Number(pair['coverage_'+side])*100, shown=percent.toFixed(2);
    const boundary=Number(shown)===0&&Number(pair.shared)>0?'Positive, below display precision':
     Number(shown)===100&&Number(pair['only_'+side])>0?'Below 100%, difference below display precision':'';
    const direction=names[side]+' population also in '+names[side==='left'?'right':'left'];
    const share=num(pair.shared)+' of '+num(pair['people_'+side])+' people';
-   body+=text(`<b>${e(direction)}</b> · all time · ${share} · <b>${boundary||shown+'%'}</b>`);
+   ratios.push([e(names[side]),e(names[side==='left'?'right':'left']),share,boundary||shown+'%']);
+   body+='<div class="direction">'+text(`<b>${e(direction)}</b> · all time · ${share} · <b>${boundary||shown+'%'}</b>`);
    if(!boundary)body+=`<progress max="100" value="${percent}" aria-label="${e(direction)} · all time · ${share} · ${shown}%"></progress>`;
+   body+='</div>';
   }
+  body+=detail('Directional comparison table',table(['Starting population','Also in','Shared / starting population','Share'],ratios));
   body+=note('This overlap cannot establish a shared clinical event or its sequence. Multiple records may belong to one person.');
  }else{
   const reason={
@@ -775,7 +847,12 @@ async function studies(params){
  const jump='<nav class="step-nav" aria-label="Steps in this question">'+tabs.map((label,i)=>'<button data-jump="'+(i+1)+'">'+(i+1)+' · '+e(label)+'</button>').join('')+'</nav>';
  const direct=g.steps.flatMap((s,i)=>s.links.filter(l=>l.descriptor||l.pair).map(l=>
   '<a class="chip" data-origin="'+(i+1)+'" href="'+e(studyRoute(l))+'">'+e(l.label)+' →</a>'));
- const workspace=X.workspaces?.includes(key)?await load('workspace-'+key):null;
+ let workspace;
+ if(X.workspaces?.includes(key)){
+  const [,revision,items]=find(await load('topic-index'),row=>row[0]===key);
+  if(revision!==X.identity[2])throw Error();
+  workspace={key,topics:items.map(([id,label,state])=>({id,label,state}))};
+ }
  const html=head('Worked study · '+question,g.title,g.question)+(workspace?topicMenu(workspace,''):'')+jump+(direct.length?links(...direct):'')+
   (g.answer?panel('Study interpretation',text(e(g.answer))+note(e(g.decision))):'')+
   (absent.length?detail('Absent identities in these sources · never substitute',list(absent.map(checkRow))):'')+note('These are protocol proposals. Marking a step records your progress only. Clinical meaning and linkage permissions stay unchanged.')+
@@ -1114,12 +1191,13 @@ async function disease(params){
  const label=x=>'<a class="chip" href="'+e(diseaseHref(key,x.id))+'">'+topicName(x)+'</a>';
  const related=t.related.map(a=>label(find(w.topics,x=>x.id===a)));
  const menu=topicMenu(w,id);
- let top='<section data-workspace="'+e(key)+'">'+head('Disease workspace',g.disease+' · '+t.label)+menu+
-  '<article class="decision"><h2>'+e(t.question)+'</h2>'+
-  (t.purpose?text(e(t.purpose)):'');
- let body='';
+ const c=t.clinical;
+ let top='<section data-workspace="'+e(key)+'">'+head('Disease workspace',g.disease+' · '+t.label)+
+  '<article class="decision"><h2>'+e(t.question)+'</h2>';
+ let body='',primary=[],variables=[];
  if(t.state==='unverified'){
-  top+=tag('Unverified')+text(e(t.limit))+small('No verified mapping for this question. Population and observation unit remain unresolved.');
+  top+=tag('Definition unverified')+'<p class="limit">'+e(t.limit)+'</p>';
+  body=small('No verified mapping for this question. Population and observation unit remain unresolved.');
  }else{
   const s=step(t.step),overview=id==='overview',calendar=id==='coverage';
   const actions=overview||calendar?[]:s.links;
@@ -1133,25 +1211,29 @@ async function disease(params){
    return row(sourceLink(name),e(channel.row_grain||'Confirm what one record represents')+' · '+
     (p?plain(p.denominator)+' · '+num(p.eligible)+' eligible source records · '+num(p.people)+' people':'Population unverified'));
   });
-  const primary=overview?related:actions.map(l=>'<a class="chip" href="'+e(studyRoute(l))+'">'+e(l.label)+' →</a>');
+  const action=l=>'<a class="chip" href="'+e(studyRoute(l))+'">'+e(l.label)+' →</a>';
+  primary=overview?related:actions.map(action);
+  variables=actions.filter(l=>l.field||l.descriptor).map(l=>'<a href="'+e(studyRoute(l))+'">'+e(l.field?l.source+'.'+l.field:l.descriptor)+'</a>');
   if(calendar)primary.push(chip('Global calendar · All sources','matrix'));
-  top+=tag('Verification needed')+text(e(t.limit))+small('Scope · '+(names.length?names.map(e).join(' · '):'See the source assessment')+
-    '. Each source has its own population. Whole-source counts cannot define a disease cohort.')+
-    links(...primary);
-  body=(people.length?panel('Population and record unit',list(people)):'')+
-   (s.kind==='evidence'?detail('Screened evidence and citations',stepContent(s,g)):'')+
+  top+=tag('Verification needed')+'<p class="limit">'+e(t.limit)+'</p>';
+  body=(s.kind==='evidence'?detail('Screened evidence and citations',stepContent(s,g)):'')+
+   (people.length?panel('Population and record unit',small('Whole-source counts cannot define a disease cohort.')+list(people)):'')+
    (sourceScope.length?links(...sourceScope.map(source=>chip('Source calendar · '+source,'matrix',{source}))):'')+
    (calendar?links(...names.map(name=>chip(name+' · Year evidence','time',{source:name}))):'')+
    links(chip('Open the worked study','studies',{study:key,step:String(g.steps.indexOf(s)+1)}));
  }
- const review=t.evidenceNeeded?'<div class="next-review">'+small('<b>Evidence needed</b> · '+e(t.evidenceNeeded))+
-  small('<b>Next review · '+e(t.reviewer)+'</b> · '+e(t.reviewerQuestion))+'</div>':small('<b>Next review · '+e(t.reviewer)+'</b>');
- return {html:top+review+'</article>'+
+ const review='<div class="next-review">'+small('<b>Next review · '+e(t.reviewer)+'</b> · '+e(t.reviewerQuestion||t.limit))+
+  (t.evidenceNeeded?small('<b>Evidence needed</b> · '+e(t.evidenceNeeded)+' '+(c?tag(states[c.route]):'')):'')+'</div>';
+ const context=c?facts([['Population',e(c.population)],['Observation unit',e(c.observation)],['Timing',e(c.timing)],
+  ['Variables',variables.join(' · ')||'No verified variable for this question']]):'';
+ const decision=top+'<div class="primary links">'+primary.join('')+'</div>'+review+'</article>';
+ const info='<div class="context">'+(t.purpose?text('<b>Why this matters</b> · '+e(t.purpose)):'')+context+'</div>';
+ return {html:decision+menu+info+
   (id==='overview'?'':'<div class="related"><b>Related topics</b>'+links(...related)+'</div>')+body+'</section>',
   bind(){activeStudy={question:t.question,disease:g.disease,steps:[t.label],menu,topic:t.label}}};
 }
 function quickSearch(){
- return '<form id="quick" role="search"><label class="sr" for="home-query">Search clinical terms and exact names</label><input id="home-query" type="search" autocomplete="off" spellcheck="false" maxlength="160" placeholder="Term, code, source or field" aria-describedby="search-privacy"><button>Search</button></form>'+
+ return '<form id="quick" role="search"><label class="sr" for="home-query">Search clinical terms and exact names</label><input id="home-query" type="search" autocomplete="off" spellcheck="false" maxlength="160" placeholder="Topics, fields or tests" aria-describedby="search-privacy"><button>Search</button></form>'+
   '<p id="search-privacy" class="small">English or Danish · Clinical terms only. Keep personal details out of searches.</p>';
 }
 function searchFor(value,anchor){
@@ -1259,28 +1341,67 @@ function catalogue(data){
 async function landscape(){
  const data=await load('sources'),cat=catalogue(data);
  return {html:head('Data landscape','Explore clinical data','Start with a domain or inspect a resource in the catalogue.')+
-  domains(data)+small('Opening a separate clinical page may end your filtered session. Use Back to return or reselect if the session expires.')+exploreLinks(true)+links(chip('Tests & vitals','tests'),chip('Time & place','time'),chip('Registry review','review'),chip('Full terminology','reference'))+cat.html,bind:cat.bind};
+  links('<button type="button" class="chip" data-jump-catalogue>Browse the catalogue</button>',chip('Field dictionary','find',{kind:'Field'}),chip('Global calendar · Coverage over time','matrix'),chip('Relationships','links'))+
+  cat.html+'<h2>Explore by clinical domain</h2>'+small('Opening a separate clinical page may end your filtered session. Use Back to return or reselect if the session expires.')+domains(data)+
+  links(chip('Source directory','sources'),chip('Tests & vitals','tests'),chip('Time & place','time'),chip('Registry review','review'),chip('Full terminology','reference')),bind:cat.bind};
 }
 async function home(){
- const [topics,data]=await Promise.all([load('topics'),load('sources')]);
- const cat=catalogue(data);
- const html='<section class="welcome"><p class="kicker">Clinical research · Feasibility</p><h1>Explore the '+e(P.title.replace(/\s+atlas$/i,''))+' data</h1>'+quickSearch()+'</section>'+
-  '<section class="starts"><h2>What would you like to study?</h2>'+questions(topics)+a('Browse disease topics','diseases',{},'browse-topics')+'</section>'+
-  '<section class="starts"><h2>Explore by clinical domain</h2>'+domains(data)+'</section>'+
-  '<div class="overview">'+exploreLinks()+a('Try a fictional example →','practice')+'</div>'+cat.html+
+ const [topics,data,index]=await Promise.all([load('topics'),load('sources'),X.workspaces?.length?load('topic-index'):[]]);
+ const cat=index.length?null:catalogue(data);
+ const cards=topics.map(([id,disease,question,steps],i)=>{
+  const subject=index.find(r=>r[0]===id);
+  if(!subject)return questions([[id,disease,question,steps]]);
+  const [,revision,items]=subject;
+  if(revision!==X.identity[2]||subject[3]!==disease)throw Error();
+  const order=steps.map(s=>s[0]);
+  const featured=items.filter(t=>order.includes(t[0])).sort((a,b)=>order.indexOf(a[0])-order.indexOf(b[0])).slice(0,4);
+  const remaining=items.filter(t=>!featured.includes(t)&&t[0]!=='overview');
+  const stop=remaining.find(t=>t[2]==='unverified'&&t[0]==='response');
+  if(stop)featured.splice(2,1,stop);
+  const link=([key,label,state])=>'<a href="'+e(diseaseHref(id,key))+'" data-choice="'+e(key)+'">'+topicName({label,state})+'</a>';
+  return '<article><h2>'+glyph(i)+e(disease)+'</h2><div class="shortcuts">'+
+   featured.map(link).join('')+'</div><div class="card-links"><a href="'+e(diseaseHref(id))+'" aria-label="All '+e(disease)+' topics">All topics</a>'+
+   '<a class="question" href="'+e(href('studies',{study:id}))+'" aria-label="'+e(disease+' worked study · '+question)+'">Worked study →</a></div></article>';
+ }).join('');
+ const html='<section class="welcome"><h1>What would you like to investigate?</h1>'+quickSearch()+
+  a('Browse sources and fields','landscape',{},'browse-topics')+'</section>'+
+  '<section class="starts"><div class="start-grid">'+cards+'</div>'+a('Browse disease topics','diseases',{},'browse-topics')+'</section>'+
+  '<section class="starts"><h2>Explore clinical data</h2>'+domains(data)+'</section>'+
+  '<div class="overview">'+exploreLinks()+links(a('Getting started','help',{page:'onboarding'}),a('Try a fictional example →','practice'))+'</div>'+(cat?.html||'')+
   ($('#previous-tools')?detail('Earlier tools and saved study routes',$('#previous-tools').innerHTML):'');
  return {html,bind(){
-  cat.bind();
+  cat?.bind();
   $('#quick').onsubmit=event=>{event.preventDefault();searchFor($('#home-query').value)};
-
   document.documentElement.dataset.atlasReady='entry';
  }};
 }
-function oversight(){
- return head('Review','Evidence and release checks','Start with the exact source, field and assessment. Keep unresolved clinical interpretations open.')+
+async function roadmap(){
+ if(!X.workspaces?.length)return null;
+ const index=await load('topic-index'), entries=[];
+ for(const [key,revision,items,disease] of index){
+  const w=await load('workspace-'+key);
+  if(w.revision!==revision||revision!==X.identity[2]||w.key!==key||w.withdrawn!==false||w.expiry||w.status!=='private-review')throw Error();
+  for(const t of w.topics){
+   const c=t.clinical;
+   if(!c)continue;
+   const route=states[c.route],review=t.state==='unverified'?'Definition unverified':'Pending review';
+   entries.push({disease,domain:c.domain,owner:t.reviewer,resolution:route,status:review,
+    terms:[disease,t.question,t.label,t.evidenceNeeded,t.reviewerQuestion].join(' '),
+    html:()=>row(a(disease+' · '+t.label,'disease',{d:key,topic:t.id}),e(t.evidenceNeeded)+small('<b>'+e(t.reviewer)+'</b> · '+e(t.reviewerQuestion)),tag(route)+' '+tag(review))});
+  }
+ }
+ if(!entries.length)return null;
+ const fields=[['disease','Disease'],['domain','Domain'],['owner','Reviewer'],['resolution','Next step'],['status','Status']];
+ return withDirectory('<h2>Research development roadmap</h2>'+small('Proposed next steps for review. A future analysis needs separate approval. No query is run here.'),
+  directory(entries,fields.map(([id,label])=>[id,label,unique(entries,id)]),'Filter questions and evidence gaps'));
+}
+async function oversight(){
+ const gaps=await roadmap();
+ const intro=head('Review','Evidence and research decisions')+
   links(chip('Assessment inventory','checks'),chip('Registry review','review'),chip('Evidence inventory','downloads'),chip('Reader manual','help'),chip('First visit','help',{page:'onboarding'}))+
-  panel('Release information',facts([['Revision',e(X.identity[2])],['Collection',plain(X.outcomes.collection)],['Interpretation',plain(X.outcomes.interpretation)],['Access',plain(X.decision.state)]]))+
+  detail('Release information',facts([['Revision',e(X.identity[2])],['Collection',plain(X.outcomes.collection)],['Interpretation',plain(X.outcomes.interpretation)],['Access',plain(X.decision.state)]]))+
   note('Review the documentary definition, clinical meaning and permitted population before designing a study. A relationship never grants permission to join records.');
+ return gaps?withDirectory(intro,gaps):intro;
 }
 async function matrix(params){
  const name=params.get('source'),data=await load('calendar');
@@ -1305,10 +1426,13 @@ async function matrix(params){
     const context=[name,col||'No date selected',kind,state.replaceAll('_',' ')].join(' · ');
     const header=a(name,'time',{source:name})+' <br>'+e(col||'No date selected')+' <br>'+plain(kind)+' '+tag(state);
     return `<tr role="row" data-context="${e(key)}"><th scope="row" role="rowheader" id="${id}">${header}</th>`+years.map((y,i)=>{
-     const status=labels.get(y),word=Object.hasOwn(label,status)?label[status]:'Unknown';
-     const cell=word==='Unknown'?'<span class="year unknown">Unknown</span>':
+     const status=labels.get(y),word=Object.hasOwn(label,status)?label[status]:
+      /withheld/.test(state)?'Withheld':/failed|timeout/.test(state)?'Failed':
+      /unavailable|absent|budget|not_collected/.test(state)?'Unavailable':
+      /unassessed|not_assessed/.test(state)?'Unassessed':'Unknown';
+     const cell=!status?'<span class="year unknown" data-state="'+word.toLowerCase()+'">'+(word==='Unknown'?word:'Unknown · '+word)+'</span>':
       `<span class="year ${status}" data-year="${y}" data-state="${status}">${word}</span>`;
-     return `<td role="cell" headers="${id} year-${y}" aria-label="${e(context)} · ${y} · ${word}" tabindex="${i?-1:0}"><span class="stack-year" aria-hidden="true">${y}</span>${cell}</td>`;
+     return `<td role="cell" headers="${id} year-${y}" aria-label="${e(context)} · ${y} · ${status?word:'Unknown'}" tabindex="${i?-1:0}"><span class="stack-year" aria-hidden="true">${y}</span>${cell}</td>`;
     }).join('')+'</tr>';
    });
    $('#calendar-status').textContent=entries.length?num(entries.length)+(entries.length===1?' assessment':' assessments'):
@@ -1336,7 +1460,7 @@ async function matrix(params){
  }};
 }
 const pages={home,disease,landscape,diseases,matrix,oversight,practice,missing,find:search,sources,resources,source,field,time,checks,check,review,tests,test,reference,links:relationships,studies,help,downloads};
-const navMap={disease:'diseases',resources:'sources',source:'sources',check:'oversight',checks:'oversight',review:'oversight',downloads:'oversight',help:'oversight',test:'landscape',tests:'landscape',reference:'landscape',field:'sources',find:'find',matrix:'landscape',links:'landscape',time:'landscape'};
+const navMap={disease:'diseases',resources:'landscape',sources:'landscape',source:'landscape',check:'oversight',checks:'oversight',review:'oversight',downloads:'oversight',help:'oversight',test:'landscape',tests:'landscape',reference:'landscape',field:'landscape',find:'find',matrix:'landscape',links:'landscape',time:'landscape'};
 let epoch=0;
 async function render(query){
  const requested=location.hash,route=readReaderRoute(),generation=++epoch;
@@ -1352,6 +1476,7 @@ async function render(query){
  }
  try{
   if(!Object.hasOwn(pages,view))throw Error();
+  if(restored&&params.has('q'))saveView('query',params.get('q'));
   if(!restored){
    main.innerHTML=head('Previous selection','Selection expired. Choose the filters again.')+
     '<button type="button" data-reselect>Choose filters</button>';
@@ -1367,7 +1492,8 @@ async function render(query){
   ownerResults=result.owners||noResults;
   main.dataset.currentResults=JSON.stringify(currentResults);
   main.innerHTML=trail()+(typeof result==='string'?result:result.html);
-  result.bind?.(params,view);
+  const binding=result.bind?.(params,view);
+  if(binding){await binding;if(generation!==epoch)return}
   for(const control of main.querySelectorAll('[data-term]'))control.onclick=ev=>{ev.preventDefault();searchFor(control.dataset.term)};
   main.dataset.ready=view;
  }catch{
@@ -1389,7 +1515,7 @@ main.addEventListener('click',ev=>{
 $('#home').href=P.dictionary?P.home:'#home';$('#home span').textContent=/atlas$/i.test(P.title)?P.title:P.title+' Atlas';
 $('#release').textContent='Reader '+X.identity[2]+' · Offline';
 $('#provenance').textContent='Run '+X.identity[0]+' · Build '+X.identity[1]+' · Reader '+X.identity[2];
-$('header nav').innerHTML=Object.entries(tabs).map(([v,t])=>v==='home'&&P.dictionary?'<a href="'+e(P.home)+'">Home</a>':a(t,v)).join('')+a('Search','find');
+$('header nav').innerHTML=Object.entries(tabs).map(([v,t])=>v==='home'&&P.dictionary?'<a href="'+e(P.home)+'">Home</a>':a(t,v)).join('');
 $('.skip').onclick=ev=>{ev.preventDefault();main.focus();main.scrollIntoView()};
 // A traversal can emit both events or just popstate when only the handle changes.
 // Fresh fragments have no handle until startRoute allocates one.

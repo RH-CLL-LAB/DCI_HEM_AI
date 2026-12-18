@@ -54,6 +54,7 @@ def _fixtures():
         add("field-evidence", **field, column_name=name, display_name=name, availability_privacy_status="screened_counts",
             n_available=size, n_missing=0, pct_available=100, pct_missing=0, release_status="not_applicable",
             registry_summary_status="" if region else "no_usable_values", reference_id="illustrative",
+            registry_mapping_status="" if region else "recorded_codes_meaning_unverified",
             registry_denominator="" if region else "distinct_assessed_people_valid_missing_unrecognised_conflicting",
             distribution_denominator="" if region else "distribution_not_released",
             definition_status="documented_form_field", reference_locator="section-one")
@@ -100,6 +101,8 @@ def _fixtures():
     add("registry-definition-review", **definition, source_id="illustrative", locator="section-one",
         definition_status="documented_form_field", review_action="Check missing options.")
     add("registry_field_summaries", **definition, kind="categorical", contract_version="registry-summary-v2",
+        mapping_status="recorded_codes_meaning_unverified",
+        summary_method="complete_reviewed_recorded_codes", policy_version="registry-summary-v2", policy_checksum="d"*64,
         summary_status="no_usable_values", collection_status="complete", data_status="no_usable_values",
         publication_status="not_applicable", minimum_cell_count=5, unit_status="unverified",
         count_basis="distinct_people_one_unambiguous_value_per_field", category_counts_json="[]",

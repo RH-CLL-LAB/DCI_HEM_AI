@@ -19,9 +19,9 @@ from pathlib import Path
 from typing import NamedTuple
 
 from hashlib import sha256
-from .registry_bounds import assess_support
+from .registry_bounds import assess_support, forced_small_tail
 from .package import encode
-from .joint import assess as _joint_assessment
+from .joint import assess as _joint_assessment, assess_registry_partition
 
 
 # Only contract column names, never any local source or field bindings.
@@ -372,11 +372,19 @@ def _registry_policy(policy, data, fields, summaries):
             and all(policy[name] == collection[name] for name in hashes)
             and type(policy["fields"]) is list and 0 < len(policy["fields"]) <= len(summaries), reason)
     reviewed = set()
+    required = {"table_name", "source_column", "column_type", "policy_checksum"}
+    forms = {(j["source"], j["field"]) for j in data["collection-outcomes"]
+             if j["module"] == "repeated_form" and j["state"] == "complete" and j["screen"] == "screened"}
     for rule in policy["fields"]:
-        require(type(rule) is dict and rule.keys() == {"table_name", "source_column", "column_type", "policy_checksum"}
+        require(type(rule) is dict and rule.keys() in (required, required | {"repeated_form_coding"})
                 and all(type(value) is str for value in rule.values()), reason)
         key = rule["table_name"], rule["source_column"]
         require(key in fields and key in summaries and key not in reviewed, reason)
+        # Optional independent assertion in the pinned profile, never a
+        # CSV label or an assumption implied by SQL NULL equivalence.
+        if "repeated_form_coding" in rule:
+            require(rule["repeated_form_coding"] == "canonical-integer-v1" and key in forms
+                    and rule["column_type"] in {"smallint", "integer", "bigint"}, reason)
         field, summary = fields[key], summaries[key]
         require(field["column_type"] == rule["column_type"] in _REGISTRY_NULL_ONLY
                 and field["profile_mode"] == "summary" and field["record_scope"] == "source_rows"
@@ -469,12 +477,21 @@ def _registry(data, k, fields, populations, vocabulary, missing_policy=None, *, 
     require({key for key, r in fields.items() if r["registry_summary_status"]} == summaries.keys() & fields.keys(),
             "Registry field coverage mismatch")
     policy = _registry_policy(missing_policy, data, fields, summaries)
+    # The producer binds a single registry policy file to all v2 rows.
+    require(len({s["policy_checksum"] for s in summaries.values()}) <= 1, "Invalid registry contract")
     for key, row in summaries.items():
         review, state = definitions[key], row["summary_status"]
         require(review["source_id"] in documents and all(row[t] == review[t] for t in ("topic", "label", "phase"))
                 and row["contract_version"] == "registry-summary-v2" and _count(row["minimum_cell_count"]) >= k
                 and row["count_basis"] == "distinct_people_one_unambiguous_value_per_field"
-                and row["kind"] in {"categorical", "numeric"} and row["unit_status"] == "unverified",
+                and row["policy_version"] == "registry-summary-v2" and _HEX.fullmatch(row["policy_checksum"])
+                and row["mapping_status"] in {"local_reviewed_recognition","recorded_codes_meaning_unverified"}
+                and (key not in fields or fields[key]["registry_mapping_status"] == row["mapping_status"])
+                and ((row["kind"] == "categorical" and state != "needs_unit_evidence"
+                      and row["summary_method"] == "complete_reviewed_recorded_codes")
+                     or (row["kind"] == "numeric" and state != "published"
+                         and row["summary_method"] == "fixed_bands_midpoint_mean_nearest_rank_intervals"))
+                and row["unit_status"] == "unverified",
                 "Invalid registry contract")
         _blank(row, "unit_code unit_evidence_id unit_evidence_checksum numeric_policy_id numeric_policy_checksum "
                     "band_level approximate_mean p25_band median_band p75_band iqr_lower iqr_upper modal_band "
@@ -765,9 +782,11 @@ def _assessment(data, *, registry_review=None):
     if proof is None:
         flags.add("uncertain")
     # Always replay contradictions, including after a caller mutates rows.
-    _registry(data, k, _index(data["field-evidence"], "source_name column_name"),
-              _index(data["source-populations"], "table_name"), None,
-              json.loads(proof.policy) if proof else None, flags=flags)
+    policy = json.loads(proof.policy) if proof else None
+    fields = _index(data["field-evidence"], "source_name column_name")
+    registry = _registry(data, k, fields, _index(data["source-populations"], "table_name"),
+                         None, policy, flags=flags)
+    rules = {(r["table_name"], r["source_column"]): r for r in policy["fields"]} if policy else {}
     if proof and proof.evidence != _registry_digest(data):
         # Preserve the more specific diagnostic for a contradictory
         # operation or pair. No other change can silently clear a hold.
@@ -779,6 +798,19 @@ def _assessment(data, *, registry_review=None):
     if "unresolved" in coverage_availability(data).values() or (
             data.get("field-evidence") and "unresolved" in recording_bounds(data).values()):
         flags.add("uncertain")
+    # Both kinds of margins checked by _support count distinct people
+    # and repeaters within their own released record population. Reserve
+    # one row per person and a second per repeater. This does not depend
+    # on field availability, a visible registry summary or a NULL policy.
+    for pop in populations.values():
+        repeated = int(pop["repeated"])
+        if forced_small_tail(int(pop["eligible"]) - int(pop["people"]) - repeated, repeated, k):
+            flags.add("hold")
+    for row in data["aggregate-products"]:
+        if jobs[row["id"]]["module"] != "encoding":
+            repeated = int(row["repeated"])
+            if forced_small_tail(int(row["record_count"]) - int(row["person_count"]) - repeated, repeated, k):
+                flags.add("hold")
     breakdowns = defaultdict(list)
     for row in data["test-coverage"]:
         if row["metric"] in {"year", "scope"}:
@@ -809,6 +841,18 @@ def _assessment(data, *, registry_review=None):
         repeaters(source, groups.values())
         if job["module"] != "availability":
             partition(source, groups.values())
+            # _registry validated these exact direct whole-source keys.
+            # _products proved a complete, single-valued record partition.
+            # Date parsers and descriptor subsets do not qualify.
+            if (key in rules and job["module"] in _RECORD_PARTITIONS - {"annual", "candidate_year", "future"}
+                    and job["screen"] == "screened" and recording_comparable(fields[key], job, pop)):
+                summary = registry[key]
+                crosswalk = job["module"] == "repeated_form" and "repeated_form_coding" in rules[key]
+                flags.add(assess_registry_partition(
+                    source, {g: margin(row) for g, row in groups.items()},
+                    entirely_missing=_count(summary["n_missing"]), k=k,
+                    registry_floor=_count(summary["minimum_cell_count"]),
+                    categories=_json(summary["category_counts_json"]) if crosswalk else None))
             continue
 
         owner = margin(groups["availability"])
@@ -1670,8 +1714,14 @@ def coverage_receipts(data):
     return links
 
 
-def validate(site: Path, *, vocabulary=None, prior_margins=None, registry_missing_policy=None,
-             _archive="", _profiles=()) -> dict:
+def validate(site: Path, *, vocabulary=None, prior_margins=None, registry_missing_policy=None) -> dict:
+    """Check a directory. Only a verified archive and settings can bind a registry decision."""
+    return _validate_stage(site, vocabulary=vocabulary, prior_margins=prior_margins,
+                           registry_missing_policy=registry_missing_policy, _archive="", _profiles=())
+
+
+def _validate_stage(site: Path, *, _archive, _profiles, vocabulary=None, prior_margins=None,
+                    registry_missing_policy=None) -> dict:
     """Return original CSV strings and parsed JSON by file stem, or raise ValueError.
 
     Input must be an authenticated, already manifest-verified site. For a pinned

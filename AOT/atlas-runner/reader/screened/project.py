@@ -132,11 +132,11 @@ def project(t, site, profile, guides, help_text, synonyms, *, workspaces=(), dec
     states = review_rows(t, profile["threshold"])
     state = {(x["source"],x["field"]):x for x in states}
     field_index, data = [], []
-    field_states = sorted({row["registry_summary_status"] for row in t["field-evidence"]})
+    field_states = sorted({(row["registry_summary_status"],row["availability_privacy_status"]) for row in fields})
     for i, f in enumerate(fields):
         key = f["source_name"], f["column_name"]
         terms = " ".join(filter(None,[f["topic"], f["phase"], *synonyms.get(key, [])]))
-        field_index.append([names.index(key[0]), key[1], f["display_name"], terms, field_states.index(f["registry_summary_status"])])
+        field_index.append([names.index(key[0]), key[1], f["display_name"], terms, field_states.index((f["registry_summary_status"],f["availability_privacy_status"]))])
         data.append([slim(f), summary.get(key), refs.get(key), state.get(key)])
     field_step = 30
     slices("field",data,field_step)
@@ -160,10 +160,12 @@ def project(t, site, profile, guides, help_text, synonyms, *, workspaces=(), dec
     for w in workspaces:
         send("workspace-"+w["key"], w)
     if workspaces:
-        # Keep the clinical directory out of the landing and search payloads.
+        # Only the reviewed labels and aliases are needed to navigate and search.
+        # Full question text and clinical context stay on their respective pages.
+        labels = {g["key"]: g["disease"] for g in guides if g.get("schema")==2}
         send("topic-index", [[w["key"], w["revision"],
-              [[t["id"], t["label"], t["state"]] for t in w["topics"]]]
-              for w in workspaces])
+              [[t["id"], t["label"], t["state"], *[t.get("clinical",{}).get(k,[]) for k in ("en","da")]]
+               for t in w["topics"]], labels[w["key"]]] for w in workspaces])
     send("help",help_text)
     by_source = {f:group(t[f],"table_name") for f in (
         "atlas_temporal_coverage_years","atlas_spatial_region_counts","atlas_temporal_coverage",
