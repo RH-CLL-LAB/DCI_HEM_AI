@@ -1,0 +1,10 @@
+Package: atlasrunner
+Type: Project
+Title: Configured Resource Cartography and Static Website Builder
+Version: 1.0.0
+Description: Builds offline schema directories and packages screened sites.
+    assemble.py restores a specialised project from its matching local profile.
+License: MIT
+Encoding: UTF-8
+Imports: jsonlite, digest, zip
+Suggests: DBI, RPostgres
