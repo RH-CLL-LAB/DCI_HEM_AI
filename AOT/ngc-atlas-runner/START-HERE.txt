@@ -1,0 +1,65 @@
+DALY-CARE | RStudio runner I22 | Offline metadata 1.0.0
+
+TRANSFER THE RUNNER IN
+Use your approved USB and SFTP procedure for the source ZIP and its SHA-256.
+Compare the ZIP digest at destination with the value provided with this build.
+Extract the whole ZIP to a new short, writable folder inside NGC. Do not overlay
+a previous version. Retain the old runner, approved local settings and outputs
+separately. Do not copy a synthetic website, test policy or validation settings
+into a live configuration.
+
+RUN INSIDE NGC
+Use a clean RStudio session with the existing authorised local access setup.
+Set the working directory to the extracted folder containing this file.
+R, the packages in DESCRIPTION, the local data access bridge and any required
+drivers must already be available there. This is source code, not an installer.
+Do not install from the internet. No Python, Node, model or web server is
+required for the collection, the atlas, the metadata or verification.
+Keep reviewed policy files and credentials outside the runner folder. Point
+the existing environment variables at their approved locations. See
+docs/NGC-runner-operations.txt and docs/registry-summary-v2-contract.txt.
+Ensure DALYCARE_SYNTHETIC_VALIDATION is unset for the live run.
+
+1. Check readiness for the current source map in RStudio.
+
+   Sys.setenv(DALYCARE_ATLAS_PREFLIGHT_ONLY="TRUE")
+   source("RUN_DALYCARE_ATLAS_73_SOURCE.R", encoding="UTF-8")
+
+   Check the printed readiness report. A preflight does not create an atlas.
+   Resolve access or configuration failures with the local owner. Candidate
+   person keys, unit labels and dates need review before use.
+
+2. To refresh the data, collect a NEW run each time the team needs it.
+
+   Sys.unsetenv("DALYCARE_ATLAS_PREFLIGHT_ONLY")
+   source("RUN_DALYCARE_ATLAS_73_SOURCE.R", encoding="UTF-8")
+
+   Check the printed run folder and completion reports. The source map has
+   73 entries including supporting resources. Check which were accessible and
+   their coverage. A collection reflects the data visible during that run.
+   No single common snapshot date is assumed. A rebuild from retained outputs
+   reuses the earlier collection and gives it a new build ID.
+
+3. Verify that same run in RStudio before use.
+
+   stopifnot(identical(dalycare_atlas_failed, FALSE))
+   site <- file.path(dalycare_atlas_result$run_dir, "site")
+   source("scripts/verify_metadata.R", encoding="UTF-8")
+   meta <- verify_atlas_metadata(site)
+   meta$outcomes
+   meta$governance
+   length(meta$dictionary$fields)
+
+   If checks fail, stop using that build. Preserve the earlier verified run.
+   Never combine files across runs. For recovery see the operating instructions.
+
+4. Open site/DALYCARE_atlas.html and choose Metadata. The directory
+   site/metadata/ has index.html, schema.json and catalog.json. The matching
+   site.zip includes the complete site. Keep it together inside NGC. No
+   permission for export, patient linkage, model training or feature use
+   follows from these checks. No files are sent back automatically.
+
+FOR THE INTERNAL MODEL AND DATA MANAGEMENT TEAM
+Read docs/Metadata.md before using the dictionary or evaluation cases.
+The tests/ directory is for isolated synthetic development only. Do not run
+fixture setup in an authorised live R session or use its example settings.

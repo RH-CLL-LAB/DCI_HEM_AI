@@ -1,0 +1,38 @@
+:root{font:100%/1.5 system-ui,sans-serif;color:#163943;background:#f5f8f7}
+*{box-sizing:border-box;min-width:0;scroll-margin:10px}
+body{margin:0;overflow-wrap:anywhere}
+.shell{max-width:1140px;margin:auto;padding:.85rem clamp(12px,3vw,2rem)}
+header{background:#173e49;color:white}
+h1,h2,h3{line-height:1.25;margin:.35rem 0;font-weight:650}
+h1{font-size:1.65rem}h2{font-size:1.3rem}h3{font-size:1.07rem}
+.eyebrow{font-size:.8rem;letter-spacing:.1em;color:#b9ebe5;margin:0;font-weight:650}
+body>nav{background:white;border-bottom:1px solid #ccd6d8}
+nav .shell,footer{display:flex;flex-wrap:wrap;gap:.45rem 1rem;padding-block:.55rem}
+#atlas-menu{margin:0}
+#atlas-menu summary{padding:0}
+#atlas-menu div{display:flex;flex-wrap:wrap;gap:.45rem 1rem}
+@media(min-width:761px){#atlas-menu summary{display:none}}
+footer{border-top:1px solid #ccd6d8;margin-top:1.5rem}
+a{color:#075a78;text-underline-offset:.18em}
+a:hover,a[aria-current]{text-decoration-thickness:2px}
+a[aria-current]{background:#d9eeeb;color:#123e43}
+button,input{font:inherit;max-width:100%;border:1px solid #637d81;border-radius:.32rem;background:white;color:#163943}
+button{cursor:pointer;min-height:44px}
+button:hover{background:#eef6f5}
+#field-search-button{background:#145955;color:white}
+input{padding:.5rem}
+#fixture-notice:not(:empty){padding:.55rem;background:#ffedb4;color:#513e07;font-weight:700;margin:0 0 .4rem}
+#load-state,#search-hint{min-height:1.4rem;color:#405b63;font-size:.92rem;margin:.5rem 0}
+details{margin:.5rem 0}
+summary{cursor:pointer;font-weight:620;color:#153f4b}
+summary:hover{color:#075a78;text-decoration:underline}
+.skip{position:absolute;left:8px;top:-200vh;background:#fff;padding:.5rem}
+.skip:focus{top:8px}
+:focus-visible,#field-return-link:focus,.field-row a:focus{outline:3px solid #095451;outline-offset:3px}
+#field-return-link{font-weight:620}
+@media(max-width:600px){
+ h1{font-size:1.27rem}.shell{padding-block:.5rem}nav .shell{gap:.35rem .8rem}
+ #fixture-notice:not(:empty){font-size:.84rem;line-height:1.25;padding:.35rem}
+ #load-state{line-height:1.25;font-size:.86rem}
+ #field-search-tools>summary{padding-block:.2rem}
+}
