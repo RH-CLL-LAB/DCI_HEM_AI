@@ -19,10 +19,13 @@ atlas_metadata_reference <- function(root='.') {
   if(!is.list(resource)||length(resource)!=7||!setequal(names(resource),c('version','normalisation','descriptors','provenance','display_definitions','registry_concepts','panels'))||!identical(resource$version,'metadata-descriptor-definitions-v1')||!identical(resource$normalisation,'lower_trim_ascii_space')||!is.list(resource$descriptors)||!length(resource$descriptors)||!all(vapply(resource$descriptors,valid,logical(1)))||anyDuplicated(unlist(resource$descriptors))||!identical(resource$provenance,list(evidence_tier='local_reviewed_display_vocabulary',definition_source='vital_descriptor_definition',review_version='C2-fix1')))stop('Invalid reviewed descriptor vocabulary',call.=FALSE)
   record_sets<-list(display_definitions=c('descriptor','clinical_variable','semantic_meaning','clinical_concept_id','clinical_group','clinical_subgroup','mapping_confidence'),registry_concepts=c('source_name','raw_column','clinical_concept_id'),panels=c('panel_id','panel_section'))
   for(name in names(record_sets))if(!is.list(resource[[name]])||length(resource[[name]])>1000||!all(vapply(resource[[name]],function(r)is.list(r)&&length(r)==length(record_sets[[name]])&&setequal(names(r),record_sets[[name]])&&all(vapply(r,function(v)is.character(v)&&length(v)==1&&!is.na(v)&&nchar(v)<=2048&&!grepl('[[:cntrl:]]',v),logical(1))),logical(1))))stop('Invalid reviewed metadata display reference',call.=FALSE)
-  # These two exact definitions in registry_column_definition predate their
-  # inclusion in the reviewed display resource. Do not infer related variants.
+  # Exact registry_column_definition relationships missing from the display
+  # resource. Never infer related spellings or transfer them between sources.
   reviewed <- c(resource$registry_concepts,list(
     list(source_name='RKKP_LYFO',raw_column='IPI',clinical_concept_id='ipi'),
+    list(source_name='RKKP_LYFO',raw_column='Reg_WHOHistologikode1',clinical_concept_id='lymphoma_subtype_code'),
+    list(source_name='RKKP_LYFO',raw_column='Reg_WHOHistologikode2',clinical_concept_id='lymphoma_subtype_code'),
+    list(source_name='RKKP_LYFO',raw_column='Rec_WHOHistologikode',clinical_concept_id='lymphoma_subtype_code'),
     list(source_name='RKKP_DaMyDa',raw_column='Reg_Knogleforandringer',clinical_concept_id='myeloma_bone_disease')
   ))
   index <- new.env(hash=TRUE,parent=emptyenv())

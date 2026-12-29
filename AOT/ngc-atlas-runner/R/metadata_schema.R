@@ -42,7 +42,7 @@ atlas_meta_schema <- function() {
     disclosure=s,citation=s,availability=s)
   case <- obj(id=s,question=s,expected_action=enum("abstain","cite_schema","cite_grouped","cite_assessed_counts"),
               reason=s,evidence_table=opt,table_name=opt,source_column=opt)
-  root <- obj(schema_version=enum("1.0.0"),runner_release=enum("I22"),run_id=s,build_id=list(type="string",pattern="^[a-f0-9]{32}$"),
+  root <- obj(schema_version=enum("1.0.1"),runner_release=enum("I23"),run_id=s,build_id=list(type="string",pattern="^[a-f0-9]{32}$"),
     synthetic_validation=b,provenance=s,outcomes=obj(collection=s,interpretation=s,website=s),
     terminology=obj(snapshot=opt,raw_sha256=opt),
     governance=obj(privacy_policy_version=s,minimum_cell_count=list(type="integer",minimum=5L),
@@ -50,7 +50,7 @@ atlas_meta_schema <- function() {
       automatic_ingestion_allowed=no,feature_use_allowed=no),
     rules=rules,tables=arr(table),dictionary=graph,registry=obj(assessments=arr(assessment),policies=arr(policy)),
     evaluation=arr(case))
-  c(list('$schema'="http://json-schema.org/draft-07/schema#",title="DALY-CARE screened metadata 1.0.0"),root)
+  c(list('$schema'="http://json-schema.org/draft-07/schema#",title="DALY-CARE screened metadata 1.0.1"),root)
 }
 atlas_meta_validate <- function(x,schema=atlas_meta_schema(),path="catalog") {
   error <- function() stop("Metadata schema mismatch at ",path,call.=FALSE)

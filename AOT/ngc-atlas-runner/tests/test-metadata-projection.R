@@ -8,6 +8,11 @@ columns <- data.frame(table_name=c('RKKP_LYFO','RKKP_DaMyDa',rep('Mock',5),'Othe
                       column_name=c('IPI','Reg_Knogleforandringer','IPI','name','a','b','assay','assay'),
                       profile_kind='numeric',is_sensitive=FALSE,n_available=40,n_missing=0,n_distinct_capped=11)
 columns$profile_kind[7] <- 'sensitive'
+histology <- c('Reg_WHOHistologikode1','Reg_WHOHistologikode2','Rec_WHOHistologikode')
+histology_fields <- data.frame(table_name=c(rep('RKKP_LYFO',3),rep('RKKP_DaMyDa',3),'RKKP_LYFO'),
+                               column_name=c(histology,histology,'Reg_WHOHistologikode3'),
+                               profile_kind='metadata_only',is_sensitive=FALSE,n_available=40,n_missing=0,n_distinct_capped=11)
+columns <- rbind(columns,histology_fields)
 schema <- columns[c('table_name','column_name','is_sensitive','n_missing','n_distinct_capped')]
 schema$is_sensitive[5] <- TRUE
 schema$n_missing[6] <- 1
@@ -35,6 +40,21 @@ check('exact concepts', {
   }
   long <- Filter(function(r)identical(r$raw_descriptor,'Puls'),safe$semantic_dictionary_rows)
   stopifnot(identical(vapply(long,`[[`,character(1),'value_column'),c('a','b')),all(tail(ids,2)=='pulse'))
+})
+check('only the three exact LYFO histology fields share a subtype concept before and after screening', {
+  for(i in seq_len(nrow(histology_fields))) {
+    source_name <- histology_fields$table_name[i]
+    field <- histology_fields$column_name[i]
+    key <- semantic_exact_id(source_name,field)
+    expected <- if(source_name=='RKKP_LYFO' && field %in% histology) 'lymphoma_subtype_code' else key
+    for(stage in list(payload,safe)) {
+      for(table in c('semantic_dictionary_rows','panel_raw_field_rows','semantic_panel_links')) {
+        rows <- Filter(function(r)identical(r$semantic_id,key),stage[[table]])
+        if(length(rows)!=1L || !identical(rows[[1]]$clinical_concept_id,expected))
+          stop(paste(table,source_name,field,'expected one mapping to',expected))
+      }
+    }
+  }
 })
 check('conflicting saved links', {
   bad <- semantic$panel_links

@@ -438,6 +438,15 @@ atlas_write_site_bundle <- function(site_dir,payload,tables,project_root='.',pro
     if(any(!keys %in% c(unlist(spec$projection),if(!is.null(spec)) privacy)) || (is.null(spec) && (length(keys) || nzchar(table$source_file)))) stop('Unreviewed public schema',call.=FALSE)
     if(!identical(id,'registry_field_summaries')) rows <- lapply(rows,function(r)setNames(lapply(keys,function(k)r[[k]]),keys))
     table$rows <- NULL;table$shards <- list()
+    # A legacy snapshot can supply screened rows after the empty descriptor
+    # was created. Those rows establish neither a source count nor completeness.
+    if (identical(provenance, 'legacy_payload') && length(rows) &&
+        identical(table$provenance, 'snapshot_only') && identical(table$status, 'not_produced')) {
+      table$status <- 'limited'
+      table$reason <- 'Screened snapshot only. Original source row count unknown.'
+      table$source_row_count <- NULL
+      table$complete <- FALSE
+    }
     if(identical(table$status,'snapshot_preview')) table$status <- 'limited'
     parts <- list();pending <- list();pending_bytes <- 2
     pending_script_bytes <- nchar(enc2utf8(registration(id,'s0001',list())$script),type='bytes')
@@ -508,8 +517,12 @@ atlas_write_site_bundle <- function(site_dir,payload,tables,project_root='.',pro
   write('DALYCARE_search.js',paste0('window.DALYCARE_SEARCH = ',atlas_bundle_json(list(schema_version=1L,build_id=build_id,sources=as.list(sources),fields=fields)),';\n'))
   for(names in list(c('DALYCARE_atlas.html','DALYCARE_entry.js','atlas-entry.js','atlas-pages.css','atlas-workspace.js','atlas-workspace.css','DALYCARE_directory.js','DALYCARE_search.js'),c('DALYCARE_atlas.html','DALYCARE_entry.js','atlas-entry.js','atlas-pages.css','atlas-workspace.js','atlas-workspace.css','DALYCARE_directory.js','DALYCARE_search.js','atlas-reader.js','atlas-evidence.js'),c('DALYCARE_clinical.html','DALYCARE_directory.js','DALYCARE_search.js','atlas-reader.js','atlas-shell.js','atlas-topic.js','atlas-shell.css','atlas-topic.css')))if(sum(file.info(file.path(stage,names))$size)>524288)stop('Initial asset byte budget exceeded',call.=FALSE)
   atlas_loading_budget(stage,directory)
-  for(helper in c('metadata_schema.R','metadata_registry.R','metadata_export.R','metadata_page.R'))
-    source(file.path(project_root,'R',helper),local=TRUE,encoding='UTF-8')
+  # Installed packages already bind the complete helper set in their namespace.
+  # Source runners load these together from the same checkout as the writer.
+  if(!isNamespace(environment(atlas_write_site_bundle))) {
+    for(helper in c('metadata_schema.R','metadata_registry.R','metadata_export.R','metadata_page.R'))
+      source(file.path(project_root,'R',helper),local=TRUE,encoding='UTF-8')
+  }
   metadata_tables <- if(is.null(reference)) catalog_tables else c(catalog_tables,list(reference$table))
   atlas_write_metadata(stage,write,canonical,metadata_tables,directory,safe$privacy_metadata$policy_version,
     provenance,atlas_publication_outcomes(payload$publication_phase_summary %||% canonical$run_summary),

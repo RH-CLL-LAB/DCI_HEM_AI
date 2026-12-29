@@ -10,10 +10,19 @@ atlas_meta_ids <- function(rows,key,unique=TRUE) {
   ids
 }
 atlas_meta_pair <- function(left,right) paste0(nchar(enc2utf8(left),type="bytes"),":",left,right)
-atlas_meta_keys <- function(rows) {
+atlas_meta_keys <- function(rows,allow_identical=FALSE) {
   if(!length(rows)) return(character())
   ids <- atlas_meta_pair(atlas_meta_ids(rows,"table_name",FALSE),atlas_meta_ids(rows,"column_name",FALSE))
-  if(anyDuplicated(ids)) stop("Duplicate qualified field in metadata",call.=FALSE)
+  repeats <- which(duplicated(ids))
+  if(length(repeats)) {
+    if(!allow_identical) stop("Duplicate qualified field in metadata",call.=FALSE)
+    # Compare complete screened rows, including support and privacy attributes
+    # absent from the index. Keep the keys aligned with the original CSV rows.
+    first <- match(ids[repeats],ids)
+    for(i in seq_along(repeats))
+      if(!identical(rows[[repeats[i]]],rows[[first[i]]]))
+        stop("Conflicting duplicate qualified field in metadata",call.=FALSE)
+  }
   ids
 }
 atlas_meta_graph <- function(canonical) {
@@ -24,8 +33,8 @@ atlas_meta_graph <- function(canonical) {
     load_status=text(r$load_status,"unknown"),profile_mode=text(r$profile_mode))))
   pf <- canonical$column_profiles
   inv <- canonical$columns
-  pk <- atlas_meta_keys(pf)
-  ik <- atlas_meta_keys(inv)
+  pk <- atlas_meta_keys(pf,allow_identical=TRUE)
+  ik <- atlas_meta_keys(inv,allow_identical=TRUE)
   keys <- union(pk,ik)
   pi <- match(keys,pk)
   ii <- match(keys,ik)
@@ -210,7 +219,7 @@ atlas_write_metadata <- function(stage,write,canonical,tables,directory,policy,p
   dic <- atlas_meta_graph(canonical)
   registry <- atlas_metadata_registry(canonical,resource)
   index <- atlas_meta_tables(stage,tables)
-  document <- list(schema_version="1.0.0",runner_release="I22",run_id=directory$run_id,build_id=directory$build_id,
+  document <- list(schema_version="1.0.1",runner_release="I23",run_id=directory$run_id,build_id=directory$build_id,
     synthetic_validation=directory$synthetic_validation,provenance=provenance,outcomes=outcomes,
     terminology=list(snapshot=term$snapshot,raw_sha256=term$raw_sha256),
     governance=list(privacy_policy_version=policy,minimum_cell_count=directory$minimum_cell_count,

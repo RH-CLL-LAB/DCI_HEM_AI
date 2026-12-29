@@ -24,8 +24,28 @@ bad <- canon; bad$panel_raw_fields[[1]]$source_name <- "B"
 stopifnot(fails(atlas_meta_graph(bad)))
 bad <- canon; bad$columns <- NULL; bad$column_profiles <- bad$column_profiles[1]
 stopifnot(atlas_meta_graph(bad)$mappings[[1]]$state=="missing_value_field")
-bad <- canon; bad$column_profiles <- rep(bad$column_profiles,2)
+# Identical screened evidence can recur, including before a different field.
+# The graph has one identity per qualified field and retains the privacy union.
+repeated <- canon
+repeated$column_profiles[[1]]$n_available <- 80L
+repeated$column_profiles <- repeated$column_profiles[c(1,1,2,1)]
+repeated$columns <- repeated$columns[c(2,1,2,1)]
+stopifnot(identical(atlas_meta_graph(repeated),x),
+          length(repeated$column_profiles)==4L, length(repeated$columns)==4L)
+# Conflicts on a later repeat must fail even when the changed property is
+# absent from the field index or the other table already marks it protected.
+for (table in c("column_profiles","columns")) {
+  for (change in list(list(column_type="numeric"),list(value_privacy_status="protected_field"),
+                      list(is_sensitive=identical(table,"column_profiles")))) {
+    bad <- repeated
+    bad[[table]][[4]] <- modifyList(bad[[table]][[4]],change)
+    stopifnot(fails(atlas_meta_graph(bad)))
+  }
+}
+bad <- repeated; bad$column_profiles[[4]]$n_available <- 79L
 stopifnot(fails(atlas_meta_graph(bad)))
+# A duplicated field in the serialized dictionary itself remains invalid.
+stopifnot(fails(atlas_meta_keys(rep(x$fields,2))))
 bad <- canon; bad$clinical_concepts <- NULL
 stopifnot(atlas_meta_graph(bad)$mappings[[1]]$state=="missing_concept")
 stopifnot(length(atlas_meta_graph(list())$fields)==0)

@@ -42,7 +42,7 @@ atlas_meta_page <- function(x,project_root) {
     'Collection <b>',h(x$outcomes$collection),'</b> &nbsp; Interpretation <b>',h(x$outcomes$interpretation),
     '</b> &nbsp; Website <b>',h(x$outcomes$website),'</b></div></header><main>',
     '<p class="warning"><b>Review only.</b> Keep inside the authorised environment. No training, automatic ingestion, patient linkage, feature use or external release is approved.</p>',
-    '<nav aria-label="Metadata files"><a href="catalog.json">Open catalogue JSON</a><a href="schema.json">JSON Schema 1.0.0</a><a href="../public-manifest.json">Verify file hashes</a><a href="../DALYCARE_outputs.html">Browse data tables</a></nav>',
+    '<nav aria-label="Metadata files"><a href="catalog.json">Open catalogue JSON</a><a href="schema.json">JSON Schema ',h(x$schema_version),'</a><a href="../public-manifest.json">Verify file hashes</a><a href="../DALYCARE_outputs.html">Browse data tables</a></nav>',
     '<div class="stats">',stat(length(d$sources),"listed sources"),stat(length(d$fields),"qualified fields"),
     stat(length(d$mappings),"mappings"),stat(length(a),"registry checks"),stat(length(x$evaluation),"test cases"),'</div>',
     '<div class="pair"><section><h2>For researchers</h2><p>Find a field by source and column. The profile counts records. The registry assessment uses its own person denominator. A date column alone cannot establish baseline or treatment order.</p>',

@@ -1,6 +1,12 @@
-# DALY-CARE offline metadata 1.0.0
+# DALY-CARE offline metadata 1.0.1
 
 This is a supervised catalogue for research planning and model evaluation. The R runner generates it from screened output rows, approved registry resources and table descriptors at the same time as the site. No live database, scripts, network resolver, model, credentials or separate dictionary service are needed to read the finished JSON. Use START-HERE.txt for collection and verification.
+
+## Changes in runner I23
+
+The release and schema version in the catalogue must match the bundled schema. Use the verifier from the same runner, including for earlier builds. The installed R package uses its own metadata helpers.
+
+Identical screened rows in the inventory or profiles share one field identity in the index. The evidence tables retain every row. Conflicting rows for the same field stop publication. A legacy snapshot with rows but no original source count is limited evidence. The three LYFO diagnosis and recurrence histology fields map to lymphoma_subtype_code only for their reviewed source and spelling.
 
 ## Read the site as one version
 

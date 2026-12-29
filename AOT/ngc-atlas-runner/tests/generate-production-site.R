@@ -15,6 +15,8 @@ patient<-data.frame(patientid=people,bmi=seq(20,39),height_in_cm=seq(160,179),we
 labs<-data.frame(patientid=people,analysiscode=rep(c('NPU04998','NPU01370'),each=10),value=seq(1,20),samplingdate=rep(c('2024-01-01','2025-01-01'),each=10))
 inputs<-list(RKKP_DaMyDa=damyda,RKKP_LYFO=lyfo,RKKP_CLL=cll,SP_VitaleVaerdier=vitals,SP_PatientInfo=patient,SP_Laboratorieproever=labs)
 full_map <- identical(Sys.getenv('DALYCARE_TEST_MAP_73'),'TRUE')
+histology <- c('Reg_WHOHistologikode1','Reg_WHOHistologikode2','Rec_WHOHistologikode')
+if (!full_map) for (field in histology) inputs$RKKP_LYFO[[field]] <- NA_character_
 if (full_map) {
   # Only reuse table and domain labels. Never use live connection or query settings.
   plan <- read.delim(file.path(root,'config/source-map.dalycare73.tsv'),stringsAsFactors=FALSE)
@@ -48,6 +50,13 @@ check_workspace <- function(phase) {
                  'atlas-topic.js','atlas-reader.js','atlas-shell.js','atlas-shell.css','atlas-topic.css')
   source(file.path(root,"scripts/verify_metadata.R"),local=TRUE)
   metadata <- verify_atlas_metadata(path,root)
+  stopifnot(identical(metadata$runner_release,'I23'), identical(metadata$schema_version,'1.0.1'))
+  if (!full_map) {
+    codes <- Filter(function(m) identical(m$source_name,'RKKP_LYFO') && m$raw_column %in% histology,
+                    metadata$dictionary$mappings)
+    stopifnot(length(codes)==3L, setequal(vapply(codes, function(m) m$raw_column, character(1)),histology),
+              all(vapply(codes,function(m) identical(m$clinical_concept_id,'lymphoma_subtype_code'),logical(1))))
+  }
   stopifnot(isTRUE(metadata$synthetic_validation),identical(metadata$build_id,entry$build_id),
     identical(metadata$run_id,entry$run_id),!metadata$governance$training_allowed,
     length(metadata$registry$policies)==1L, length(metadata$registry$assessments)==217L,
