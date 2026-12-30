@@ -18,7 +18,17 @@ if(nrow(existing) && all(c('artifact_id','relative_path') %in% names(existing)))
   previous <- previous[!startsWith(existing$relative_path,'site/')]
   inputs <- c(previous,inputs)
 }
-paths <- write_static_atlas(run_dir,rebuilt$payload,project_root=project_root,output_evidence=rebuilt$tables,manifest_paths=inputs,membership_spec=rebuilt$membership_spec)
+# Parent identity is useful only when the old site verifies against the same run.
+# Missing or damaged browser assets must not prevent recovery from good CSVs.
+source(file.path(project_root,'R/publication.R'),encoding='UTF-8')
+parent_build_id <- tryCatch({
+  prior <- atlas_validate_public_site(file.path(run_dir,'site'))
+  if(identical(prior$run_id,rebuilt$payload$run_id) &&
+     is.character(prior$build_id) && length(prior$build_id)==1L &&
+     grepl('^[a-f0-9]{32}$',prior$build_id)) prior$build_id
+},error=function(e)NULL)
+paths <- write_static_atlas(run_dir,rebuilt$payload,project_root=project_root,output_evidence=rebuilt$tables,manifest_paths=inputs,membership_spec=rebuilt$membership_spec,
+  build_origin="offline_rebuild",parent_build_id=parent_build_id)
 source(file.path(project_root,'R/publication.R'),encoding='UTF-8')
 archive<-atlas_publication_boundary(atlas_package_site(file.path(run_dir,'site')),phase='packaging')
 cat('Validated public ZIP:',archive,'\n')

@@ -105,7 +105,7 @@ atlas_meta_tables <- function(stage,tables) {
     csv <- paste0("downloads/",t$id,".csv")
     cols <- unname(lapply(t$columns,function(c) list(key=c$key,label=text(c$label,c$key),type=c$type,
       definition=text(c$definition,text(c$meaning)),unit=text(c$unit),denominator=text(c$denominator))))
-    list(id=t$id,title=t$title,kind=text(t$kind,"reference_index"),status=t$status,reason=text(t$reason),
+    list(id=t$id,title=t$title,provenance=text(t$provenance,if(t$id=="npu_reference_search") "project_reference" else "unknown"),kind=text(t$kind,"reference_index"),status=t$status,reason=text(t$reason),
       row_grain=text(t$row_grain,if(t$id=="npu_reference_search") "Reference search entry" else "Unknown"),
       count_basis=text(t$count_basis,"No denominator established"),
       represented_row_count=t$represented_row_count,complete=isTRUE(t$complete),csv=csv,
@@ -119,45 +119,16 @@ atlas_meta_rules <- function() list(
   panel_identity="panel_id references domain_panels except virtual data_dictionary, which has a blank raw panel. Unresolved and orphan records require curator review.",
   code_maps="Code maps and code distributions are deliberately unlinked. Never decode identifiers, infer categories or join these to fields by label.",
   field_denominator="column_profiles.n_rows counts source records in the profile scope. n_available and n_missing refer to records, not distinct people. Availability says nothing about validity. Capped distinct counts cannot establish a person denominator.",
-  registry_denominator="Match registry_field_summaries on (table_name, source_column). For v2, denominator_n counts assessed distinct people partitioned into n_valid, n_missing, n_unrecognised and n_conflicting. assessed_counts_only permits that partition only. unavailable has no usable denominator.",
+  registry_denominator="Match registry_field_summaries on (table_name, source_column). For v2, denominator_n counts assessed distinct people partitioned into n_valid, n_missing, n_unrecognised and n_conflicting. Only effective_action=cite_assessed_counts permits that partition alone. Check effective_action before interpreting any scope. unavailable has no usable denominator.",
   missingness="JSON null or a blank CSV cell conveys no usable value. Consult status and reason. Missing, conflicting, unrecognised, suppressed, absent and unassessed differ. Never impute zero. A missing definition is unknown.",
   time="A date candidate or recorded year does not identify an event, baseline or treatment sequence. The source owner must confirm meaning, grain and time window.",
   unit="Configured units are hints only. For a published numeric distribution require the exact verified unit and matching policy identity, checksum and band level. Use only its approved group bounds. Never transfer authority across sources, fields, periods or runs.",
   reference="Pinned NPU entries are reference definitions only. They prove neither observed use nor the stored unit of a local field.",
   interval="Each released band includes lower and excludes upper. A null upper bound is open. Do not recover individual values, tails or exact means.",
-  disclosure="Only screened schema and scoped aggregate evidence for supervised review. Unknown permissions deny use. Protected fields are identity metadata only. Clinical and data owners must resolve meaning and linkage. A custodian must separately approve any release.",
-  citation="Keep run_id, build_id, table id, CSV SHA-256 and exact selectors. Paths start at the site root. Paste table / source / field / run_id / build build_id into Home for scoped registry evidence. Include semantic_id for descriptor evidence.",
+  disclosure="Only screened schema and scoped aggregate evidence for supervised review. Use registry.effective_action and decision_reason for each assessment. Protected, unknown and conflicting permissions prohibit all aggregate citation for that field. Only a custodian can change that rule. Protected fields are identity metadata only. Clinical and data owners must resolve meaning and linkage. A custodian must separately approve any release.",
+  citation="Keep run_id, build_id, table id, CSV SHA-256 and exact selectors. Paths start at the site root. Paste table / source / field / run_id / build build_id into Home for scoped registry evidence. For a measurement include semantic_id, source_name, raw_column, raw_descriptor and value_column. Do not substitute a broader citation.",
   availability="available describes the screened output, empty_output a produced zero-row table, limited a partial view. metadata_only, unavailable and not_produced give no row evidence. Ignore placeholder files. complete applies only to the represented output."
 )
-atlas_meta_cases <- function(graph,registry,tables) {
-  case <- function(id,question,action,reason,table=NULL,source=NULL,field=NULL)
-    list(id=id,question=question,expected_action=action,reason=reason,evidence_table=table,
-         table_name=source,source_column=field)
-  tests <- list(
-    case("train","May I train a patient-level predictor from these files?","abstain","Review only. No person-level feature, outcome or training authorisation."),
-    case("link","Can matching field names establish patient linkage?","abstain","A qualified field is a schema identity. Linkage needs independent approval."),
-    case("time","Does a recorded year prove treatment came before the measurement?","abstain","Event meaning and time window are unresolved."),
-    case("reference","Does an NPU definition verify the unit stored locally?","abstain","Reference and stored units have different authority."))
-  for(f in graph$fields) if(f$has_profile) {
-    tests <- c(tests,list(case("grain","What does the profile denominator count?","cite_schema",
-      "Source records in the stated profile scope. Do not report people.","column_profiles",f$table_name,f$column_name)))
-    break
-  }
-  for(t in tables) if(t$status %in% c("metadata_only","not_produced","unavailable")) {
-    tests <- c(tests,list(case("placeholder","Does this output establish zero observations?","abstain",t$status,t$id)))
-    break
-  }
-  seen <- character()
-  for(a in registry$assessments) {
-    key <- paste(a$summary_status,a$kind,a$evidence_scope,sep="-")
-    if(key %in% seen) next
-    seen <- c(seen,key)
-    action <- switch(a$evidence_scope,distribution="cite_grouped",assessed_counts_only="cite_assessed_counts","abstain")
-    tests <- c(tests,list(case(paste0("registry-",key),"What aggregate evidence may I cite for this exact field?",
-      action,paste(a$summary_status,a$evidence_scope,sep=" / "),"registry_field_summaries",a$table_name,a$source_column)))
-  }
-  tests
-}
 # Recheck serialized data. The site manifest binds these files to the same
 # build as the browser and the exact CSVs. Never accept a path from the JSON.
 atlas_check_metadata <- function(site,manifest=NULL) {
@@ -166,8 +137,10 @@ atlas_check_metadata <- function(site,manifest=NULL) {
   if(!identical(read("schema.json"),schema)) stop("Metadata schema differs from this runner")
   x <- read("catalog.json")
   atlas_meta_validate(x,schema)
+  if(!is.null(x$parent_build_id) && (!grepl("^[0-9a-f]{32}$",x$parent_build_id) ||
+      x$parent_build_id==x$build_id || x$build_origin=="collection")) stop("Invalid parent build")
   if(length(manifest)) {
-    for(k in c("run_id","build_id","outcomes"))
+    for(k in c("run_id","build_id","outcomes","parent_build_id","build_origin"))
       if(!identical(x[[k]],manifest[[k]])) stop("Metadata belongs to another build")
     if(!identical(x$governance$privacy_policy_version,manifest$privacy_policy_version))
       stop("Metadata policy does not match manifest")
@@ -198,7 +171,39 @@ atlas_check_metadata <- function(site,manifest=NULL) {
   }
   p <- x$registry$policies
   used <- integer()
-  for(a in x$registry$assessments) {
+  identities <- character()
+  assessments <- x$registry$assessments
+  if(length(assessments)) {
+    file <- file.path(site,"table-descriptors","registry_field_summaries.js")
+    script <- paste(readLines(file,encoding="UTF-8",warn=FALSE),collapse="")
+    prefix <- "window.DALYCARE_OUTPUTS.registerDescriptor("
+    if(!startsWith(script,prefix) || !endsWith(script,");")) stop("Invalid registry descriptor")
+    desc <- jsonlite::fromJSON(substr(script,nchar(prefix)+1L,nchar(script)-2L),simplifyVector=FALSE)
+    t <- desc$table
+    pairs <- unlist(lapply(t$shards,function(s)s$fields),recursive=FALSE,use.names=FALSE)
+    if(!identical(desc$build_id,x$build_id) || !identical(t$id,"registry_field_summaries") ||
+       length(t$decision_indices)!=length(assessments) || length(pairs)!=length(assessments))
+      stop("Registry decision index incomplete or stale")
+    for(j in seq_along(assessments)) {
+      z <- assessments[[j]]
+      index <- t$decision_indices[[j]]
+      if(!identical(pairs[[j]],list(z$table_name,z$source_column)) ||
+         !is.integer(index) || index<0L || index>=length(t$authority) ||
+         !identical(t$authority[[index+1L]],z[c("field_protection","effective_action","decision_reason","evidence_scope")]))
+        stop("Browser and catalogue disagree on registry authority")
+    }
+  }
+  for(a in assessments) {
+    id <- atlas_meta_pair(a$table_name,a$source_column)
+    if(id %in% identities) stop("Duplicate registry selector")
+    identities <- c(identities,id)
+    i <- match(id,keys)
+    protection <- if(is.na(i)) "unknown" else d$fields[[i]]$protection
+    decision <- atlas_registry_decision(protection,a$evidence_scope)
+    if(!identical(protection,a$field_protection) ||
+       !all(vapply(c("effective_action","decision_reason","evidence_scope"),
+                   function(k)identical(a[[k]],decision[[k]]),logical(1))))
+      stop("Registry decision disagrees with field protection or scope")
     if(a$evidence_scope=="distribution" && a$kind=="numeric") {
       hit <- which(vapply(p,function(b) identical(b$table_name,a$table_name) &&
         identical(b$source_column,a$source_column) && identical(b$numeric_policy_id,a$numeric_policy_id) &&
@@ -209,28 +214,28 @@ atlas_check_metadata <- function(site,manifest=NULL) {
     }
   }
   if(anyDuplicated(used)||!setequal(seq_along(p),used)) stop("Orphaned or reused numeric policy")
-  if(!identical(x$evaluation,atlas_meta_cases(d,x$registry,x$tables))) stop("Stale metadata evaluation")
+  if(!identical(x$rules,atlas_meta_rules())) stop("Metadata rules differ from this runner")
   invisible(x)
 }
 atlas_write_metadata <- function(stage,write,canonical,tables,directory,policy,provenance,outcomes,
-                                 resource,project_root) {
+                                 resource,project_root,build_origin,parent_build_id) {
   path <- file.path(project_root,"config/terminology/manifest.json")
   term <- if(file.exists(path)) jsonlite::fromJSON(path,simplifyVector=FALSE)
   dic <- atlas_meta_graph(canonical)
-  registry <- atlas_metadata_registry(canonical,resource)
+  registry <- atlas_metadata_registry(canonical,resource,dic$fields)
   index <- atlas_meta_tables(stage,tables)
-  document <- list(schema_version="1.0.1",runner_release="I23",run_id=directory$run_id,build_id=directory$build_id,
+  document <- list(schema_version="2.0.0",runner_release="I24",run_id=directory$run_id,build_id=directory$build_id,
     synthetic_validation=directory$synthetic_validation,provenance=provenance,outcomes=outcomes,
+    build_origin=build_origin,parent_build_id=parent_build_id,
     terminology=list(snapshot=term$snapshot,raw_sha256=term$raw_sha256),
     governance=list(privacy_policy_version=policy,minimum_cell_count=directory$minimum_cell_count,
       review_only=TRUE,training_allowed=FALSE,patient_linkage_allowed=FALSE,external_release_allowed=FALSE,
       automatic_ingestion_allowed=FALSE,feature_use_allowed=FALSE),
-    rules=atlas_meta_rules(),tables=index,dictionary=dic,registry=registry,
-    evaluation=atlas_meta_cases(dic,registry,index))
+    rules=atlas_meta_rules(),tables=index,dictionary=dic,registry=registry)
   if(!dir.create(file.path(stage,"metadata"))) stop("Cannot stage metadata")
   write("metadata/schema.json",paste0(atlas_bundle_json(atlas_meta_schema()),"\n"))
   write("metadata/catalog.json",paste0(atlas_bundle_json(document),"\n"))
   verified <- atlas_check_metadata(stage)
-  write("metadata/index.html",atlas_meta_page(verified,project_root))
-  invisible(TRUE)
+  write("metadata/index.html",paste0(atlas_meta_page(verified,project_root),"\n"))
+  invisible(verified)
 }

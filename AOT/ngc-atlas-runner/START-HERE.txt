@@ -1,4 +1,4 @@
-DALY-CARE | RStudio runner I23 | Offline metadata 1.0.1
+DALY-CARE | RStudio runner I24 | Offline metadata 2.0.0
 
 TRANSFER THE RUNNER IN
 Use your approved USB and SFTP procedure for the source ZIP and its SHA-256.
@@ -46,6 +46,8 @@ Ensure DALYCARE_SYNTHETIC_VALIDATION is unset for the live run.
    site <- file.path(dalycare_atlas_result$run_dir, "site")
    source("scripts/verify_metadata.R", encoding="UTF-8")
    meta <- verify_atlas_metadata(site)
+   meta$build_origin
+   meta$parent_build_id
    meta$outcomes
    meta$governance
    length(meta$dictionary$fields)
@@ -60,6 +62,10 @@ Ensure DALYCARE_SYNTHETIC_VALIDATION is unset for the live run.
    follows from these checks. No files are sent back automatically.
 
 FOR THE INTERNAL MODEL AND DATA MANAGEMENT TEAM
-Read docs/Metadata.md before using the dictionary or evaluation cases.
+Read docs/Metadata.md before using the dictionary or review questions.
+The I24 catalogue no longer includes evaluation cases. In a full run only,
+verify_atlas_review(site) checks the separate build-specific reviewer folder.
+Restrict that folder to authorised reviewers. Keep answer-key.json out of all
+model inputs, search indexes and site archives. No model is run by the runner.
 The tests/ directory is for isolated synthetic development only. Do not run
 fixture setup in an authorised live R session or use its example settings.

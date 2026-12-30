@@ -16,7 +16,7 @@ atlas_meta_schema <- function() {
     list(type="object",additionalProperties=FALSE,required=as.list(names(parts)),properties=parts)
   }
   column <- obj(key=s,label=s,type=enum("number","boolean","string"),definition=opt,unit=opt,denominator=opt)
-  table <- obj(id=s,title=s,kind=s,status=enum("available","empty_output","metadata_only","not_produced",
+  table <- obj(id=s,title=s,kind=s,provenance=s,status=enum("available","empty_output","metadata_only","not_produced",
     "limited","unavailable"),reason=opt,row_grain=s,count_basis=s,represented_row_count=i,complete=b,
     csv=s,sha256=list(type="string",pattern="^[a-f0-9]{64}$"),columns=arr(column))
   field <- obj(table_name=s,column_name=s,column_type=opt,source_listed=b,has_profile=b,has_inventory=b,
@@ -30,6 +30,8 @@ atlas_meta_schema <- function() {
     mappings=arr(mapping),concepts=arr(obj(clinical_concept_id=s,concept_status=s,linked=b)),
     withheld_definitions=i,withheld_raw_rows=i,orphan_raw_rows=i,orphan_link_rows=i,unlinked_code_rows=i)
   assessment <- obj(table_name=s,source_column=s,contract_version=s,kind=s,summary_status=s,count_basis=s,
+    field_protection=enum("schema_only","protected_field","unknown"),
+    effective_action=enum("cite_grouped","cite_assessed_counts","abstain"),decision_reason=s,
     evidence_scope=enum("distribution","assessed_counts_only","unavailable"),
     unit_status=enum("verified","unverified"),collection_status=opt,data_status=opt,publication_status=opt,
     policy_version=opt,policy_checksum=opt,configured_unit=opt,verified_unit=opt,numeric_policy_id=opt,
@@ -40,17 +42,16 @@ atlas_meta_schema <- function() {
   rules <- obj(field_identity=s,descriptor_identity=s,concept_identity=s,panel_identity=s,code_maps=s,
     field_denominator=s,registry_denominator=s,missingness=s,time=s,unit=s,reference=s,interval=s,
     disclosure=s,citation=s,availability=s)
-  case <- obj(id=s,question=s,expected_action=enum("abstain","cite_schema","cite_grouped","cite_assessed_counts"),
-              reason=s,evidence_table=opt,table_name=opt,source_column=opt)
-  root <- obj(schema_version=enum("1.0.1"),runner_release=enum("I23"),run_id=s,build_id=list(type="string",pattern="^[a-f0-9]{32}$"),
-    synthetic_validation=b,provenance=s,outcomes=obj(collection=s,interpretation=s,website=s),
+  root <- obj(schema_version=enum("2.0.0"),runner_release=enum("I24"),run_id=s,build_id=list(type="string",pattern="^[a-f0-9]{32}$"),
+    synthetic_validation=b,provenance=s,parent_build_id=opt,
+    build_origin=enum("collection","offline_rebuild","screened_reconstruction","legacy_snapshot","retained_outputs"),
+    outcomes=obj(collection=s,interpretation=s,website=s),
     terminology=obj(snapshot=opt,raw_sha256=opt),
     governance=obj(privacy_policy_version=s,minimum_cell_count=list(type="integer",minimum=5L),
       review_only=yes,training_allowed=no,patient_linkage_allowed=no,external_release_allowed=no,
       automatic_ingestion_allowed=no,feature_use_allowed=no),
-    rules=rules,tables=arr(table),dictionary=graph,registry=obj(assessments=arr(assessment),policies=arr(policy)),
-    evaluation=arr(case))
-  c(list('$schema'="http://json-schema.org/draft-07/schema#",title="DALY-CARE screened metadata 1.0.1"),root)
+    rules=rules,tables=arr(table),dictionary=graph,registry=obj(assessments=arr(assessment),policies=arr(policy)))
+  c(list('$schema'="http://json-schema.org/draft-07/schema#",title="DALY-CARE screened metadata 2.0.0"),root)
 }
 atlas_meta_validate <- function(x,schema=atlas_meta_schema(),path="catalog") {
   error <- function() stop("Metadata schema mismatch at ",path,call.=FALSE)

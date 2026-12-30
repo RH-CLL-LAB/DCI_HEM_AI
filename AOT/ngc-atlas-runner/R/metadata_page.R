@@ -21,10 +21,15 @@ atlas_meta_page <- function(x,project_root) {
       h(atlas_meta_text(r$configured_unit,"unknown")),"</b>. Only the verified binding authorises the displayed group bounds.</p>")
   } else "<p>No verified numeric distribution is available here. Ask the source owner for exact unit evidence and an approved grouping policy.</p>"
   ids <- vapply(x$tables,function(t)t$id,character(1))
+  origins <- paste(vapply(x$tables,function(t)
+    paste0("<li><b>",h(t$id),"</b> &middot; ",h(t$provenance)," &middot; ",h(t$status)," &middot; ",h(t$row_grain),"</li>"),
+    character(1)),collapse="")
+  parent <- if(!is.null(x$parent_build_id)) h(x$parent_build_id) else
+    if(x$build_origin=="collection") "none, collected in this run" else "unavailable"
   links <- paste(vapply(intersect(c("semantic_dictionary","column_profiles","registry_field_summaries"),ids),function(id) {
     t <- x$tables[[match(id,ids)]]
     if(!identical(t$status,"available")) return(paste0("<li>",id," &middot; ",h(t$status),"</li>"))
-    paste0('<li><a href="../',t$csv,'">',id,'.csv</a> &middot; ',t$represented_row_count,' rows</li>')
+    paste0('<li><a href="../',t$csv,'">',id,'.csv</a> &middot; ',t$represented_row_count,' rows &middot; ',h(t$provenance),'</li>')
   },character(1)),collapse="")
   paste0('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">',
     '<meta http-equiv="Content-Security-Policy" content="default-src &#39;none&#39;; style-src &#39;unsafe-inline&#39;; img-src &#39;self&#39;">',
@@ -42,9 +47,12 @@ atlas_meta_page <- function(x,project_root) {
     'Collection <b>',h(x$outcomes$collection),'</b> &nbsp; Interpretation <b>',h(x$outcomes$interpretation),
     '</b> &nbsp; Website <b>',h(x$outcomes$website),'</b></div></header><main>',
     '<p class="warning"><b>Review only.</b> Keep inside the authorised environment. No training, automatic ingestion, patient linkage, feature use or external release is approved.</p>',
-    '<nav aria-label="Metadata files"><a href="catalog.json">Open catalogue JSON</a><a href="schema.json">JSON Schema ',h(x$schema_version),'</a><a href="../public-manifest.json">Verify file hashes</a><a href="../DALYCARE_outputs.html">Browse data tables</a></nav>',
+    '<nav aria-label="Metadata files"><a href="catalog.json">Open catalogue JSON</a><a href="schema.json">JSON Schema ',h(x$schema_version),'</a><a href="../public-manifest.json">Open hash manifest</a><a href="../DALYCARE_outputs.html">Browse data tables</a></nav>',
+    '<p><b>Build origin</b> ',h(x$build_origin),' &middot; <b>Parent build</b> ',parent,
+    if(x$build_origin=="screened_reconstruction") ' &middot; Reconstructed from an earlier screened export. Some metadata was rebuilt. No new collection.' else '',
+    '</p>',
     '<div class="stats">',stat(length(d$sources),"listed sources"),stat(length(d$fields),"qualified fields"),
-    stat(length(d$mappings),"mappings"),stat(length(a),"registry checks"),stat(length(x$evaluation),"test cases"),'</div>',
+    stat(length(d$mappings),"mappings"),stat(length(a),"registry checks"),stat(length(x$tables),"output tables"),'</div>',
     '<div class="pair"><section><h2>For researchers</h2><p>Find a field by source and column. The profile counts records. The registry assessment uses its own person denominator. A date column alone cannot establish baseline or treatment order.</p>',
     '<p><b>',number(a,"evidence_scope","distribution"),'</b> grouped distributions &middot; <b>',number(a,"evidence_scope","assessed_counts_only"),
     '</b> counts only &middot; <b>',number(a,"evidence_scope","unavailable"),'</b> unavailable. Unavailable does not mean zero.</p>',example,
@@ -53,7 +61,12 @@ atlas_meta_page <- function(x,project_root) {
     ' code-map rows are intentionally unlinked. A resolved link does not validate clinical meaning.</p>',
     '<p>Keep source, descriptor and result column together. Ask the source owner about missing definitions, units and event timing. Check disclosure with the custodian.</p>',
     '<h3>Screened CSVs across all scopes</h3><ul>',links,'</ul></section></div>',
-    '<article><h2>For the offline model team</h2><p>Read <b>governance</b> and <b>rules</b> first. Inspect <b>tables</b> for schemas, grain, status and hashes, <b>dictionary</b> for field and concept links, and <b>registry</b> for verified policies. Use <b>evaluation</b> to check when an answer must stop. No scripts or internet access are needed to read the JSON.</p>',
+    '<article><h2>Verify this build in RStudio</h2><p>Opening the manifest only displays hashes. From the extracted runner folder after a successful run, use these commands. For a saved site, set site to its folder instead.</p>',
+    '<code>site &lt;- file.path(dalycare_atlas_result$run_dir, "site")<br>source("scripts/verify_metadata.R", encoding="UTF-8")<br>meta &lt;- verify_atlas_metadata(site)</code>',
+    '<p>Stop on a mismatch. Compare the run, build and outcomes below. Keep all files from one build together.</p>',
+    '<details><summary>Check origin, status and grain by table</summary><ul>',origins,'</ul></details></article>',
+    '<article><h2>For the offline model team</h2><p>Read <b>governance</b> and <b>rules</b> first. Inspect <b>tables</b> for schemas, grain, status and hashes, <b>dictionary</b> for field and concept links, and <b>registry</b> for verified policies. Check <b>effective_action</b> and <b>decision_reason</b> for each assessment. Protected or unknown fields require abstention even if a count was assessed. Never infer permission from a summary status. No scripts or internet access are needed to read the JSON.</p>',
+    '<p>Only in a complete internal run, check <b>verify_atlas_review(site)</b>. Keep the matching reviewer key separate from the questions and model inputs. Neither file belongs in site.zip.</p>',
     '<p>Verify this complete site with the runner before use. A rebuild gets a new build identifier and reuses the saved data. Only a fresh collection can refresh the sources.</p>',
     '<small>Run <b>',h(x$run_id),'</b> &middot; Build <b>',h(x$build_id),'</b><br>Policy ',h(x$governance$privacy_policy_version),
     ' &middot; Minimum cell count ',x$governance$minimum_cell_count,' &middot; Vocabulary ',h(atlas_meta_text(x$terminology$snapshot,"unknown")),

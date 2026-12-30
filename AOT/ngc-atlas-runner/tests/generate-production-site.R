@@ -37,6 +37,7 @@ Sys.unsetenv('DALYCARE_ATLAS_SOURCE_ONLY')
 timing<-system.time(sys.source(file.path(root,'RUN_DALYCARE_ATLAS_73_SOURCE.R'),envir=new.env(parent=.GlobalEnv)))
 if(isTRUE(dalycare_atlas_failed))stop('Synthetic single73 fixture did not publish')
 run<-dalycare_atlas_result$run_dir
+collection_build_id <- NULL
 check_workspace <- function(phase) {
   path <- file.path(run,'site')
   entry <- jsonlite::fromJSON(sub(';\\s*$', '', sub('^.*? = ', '', readLines(file.path(path,'DALYCARE_entry.js'),encoding='UTF-8'))))
@@ -50,7 +51,17 @@ check_workspace <- function(phase) {
                  'atlas-topic.js','atlas-reader.js','atlas-shell.js','atlas-shell.css','atlas-topic.css')
   source(file.path(root,"scripts/verify_metadata.R"),local=TRUE)
   metadata <- verify_atlas_metadata(path,root)
-  stopifnot(identical(metadata$runner_release,'I23'), identical(metadata$schema_version,'1.0.1'))
+  stopifnot(identical(metadata$runner_release,'I24'), identical(metadata$schema_version,'2.0.0'),
+            is.null(metadata$evaluation),isTRUE(verify_atlas_review(path,root)),
+            identical(entry$build_origin,metadata$build_origin),
+            identical(entry$parent_build_id,metadata$parent_build_id))
+  if(phase=='collection') {
+    stopifnot(entry$build_origin=='collection',is.null(entry$parent_build_id))
+    collection_build_id <<- metadata$build_id
+  } else stopifnot(entry$build_origin=='offline_rebuild',identical(entry$parent_build_id,collection_build_id))
+  guide <- paste(readLines(file.path(path,'metadata/index.html'),encoding='UTF-8'),collapse='')
+  stopifnot(all(vapply(c('Open hash manifest','verify_atlas_metadata(site)','effective_action',
+                         metadata$build_origin,'Parent build'),grepl,logical(1),x=guide,fixed=TRUE)))
   if (!full_map) {
     codes <- Filter(function(m) identical(m$source_name,'RKKP_LYFO') && m$raw_column %in% histology,
                     metadata$dictionary$mappings)
@@ -65,11 +76,23 @@ check_workspace <- function(phase) {
     sum(vapply(metadata$registry$assessments,function(a)a$evidence_scope=="assessed_counts_only",logical(1)))==2L)
   archive <- file.path(run,'site.zip')
   stopifnot(file.exists(archive),all(resources %in% manifest$files$path),
-            all(resources %in% unzip(archive,list=TRUE)$Name))
+            all(resources %in% unzip(archive,list=TRUE)$Name),
+            !any(grepl('reviewer/|questions.json|answer-key.json',unzip(archive,list=TRUE)$Name)))
   for(name in resources)stopifnot(identical(unname(tools::md5sum(file.path(path,name))),
                                     unname(tools::md5sum(file.path(root,'inst/templates',name)))))
   stopifnot(any(grepl('atlas-workspace.js',readLines(file.path(path,'DALYCARE_atlas.html'),encoding='UTF-8'),fixed=TRUE)))
-  if(phase=='collection') stopifnot(file.copy(archive,file.path(work,'collected-site.zip'),overwrite=TRUE))
+  if(phase=='collection') {
+    stopifnot(file.copy(archive,file.path(work,'collected-site.zip'),overwrite=TRUE))
+    # Tamper only with a disposable copy of the validated fictional site.
+    scratch <- tempfile()
+    dir.create(scratch)
+    unzip(archive,exdir=scratch)
+    forged <- file.path(scratch,'downloads','column_profiles.csv')
+    stopifnot(file.exists(forged))
+    cat("changed",file=forged,append=TRUE)
+    stopifnot(inherits(try(verify_atlas_metadata(scratch,root),silent=TRUE),'try-error'))
+    message('Rejected deliberately changed synthetic CSV')
+  }
   message('Checked synthetic workspace after ',phase,' · ',manifest$state)
 }
 check_workspace('collection')

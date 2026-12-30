@@ -75,6 +75,8 @@
   const context=r=>window.DALYCARE_SHELL?.contextLinks?.(sourceOf(r),fieldOf(r))||'';
   const card=(title,body,r={})=>'<article data-primary-answer><h2>'+esc(title)+'</h2>'+body+'</article>';
   const exact=r=>'<code>'+esc([sourceOf(r),fieldOf(r)].filter(Boolean).join('.'))+'</code>';
+  const replay=r=>window.DALYCARE_OUTPUTS.measurementLink(r);
+  const definition=r=>'<a data-measurement href="'+esc(replay(r))+'">'+esc(r.raw_descriptor)+' · '+esc(r.value_column)+'</a>';
   let answer='';
   if(table.id==='registry_field_summaries')answer=rows.map(r=>{
    const policy=window.DALYCARE_REGISTRY_V2_RESOURCE?.fields.find(f=>f.table_name===r.table_name&&f.source_column===r.source_column),checked=r.contract_version==='registry-summary-v2'?window.DALYCARERegistryV2?.validate(r,window.DALYCARE_REGISTRY_V2_RESOURCE,window.DALYCARE_DIRECTORY?.minimum_cell_count||5):null;
@@ -96,23 +98,33 @@
    const policy=r.numeric_privacy_status||r.value_privacy_status||r.availability_privacy_status;
    const reason=policy?format(policy,r.numeric_privacy_status?'numeric_privacy_status':'value_privacy_status',r):'';
    const mapping=new URLSearchParams({table:'semantic_dictionary',source:r.table_name,field:r.column_name,from:window.DALYCARE_SHELL?.returnUrl?.()||''});
+   const from=window.DALYCARE_SHELL?.route?.().p.get('from')||'',prefix='DALYCARE_outputs.html?';
+   const selected=new URLSearchParams(from.startsWith(prefix)?from.slice(prefix.length):'');
+   const previous=selected.get('table')==='semantic_dictionary'&&selected.get('source')===r.table_name&&selected.get('value_column')===r.column_name&&selected.get('item')?
+    '<a href="'+esc(prefix+selected)+'">Verify selected measurement · '+esc(selected.get('descriptor'))+'</a><br>':'';
    const supplied=window.DALYCARE_DIRECTORY?.tables.some(t=>t.id==='semantic_dictionary'&&['available','limited'].includes(t.status));
    return card(label||r.column_name,'<p>Record profile · '+exact(r)+' · '+(label?'Reviewed display name':'Description unavailable')+'</p>'+
     '<p class="answer-state">'+esc(reason&&reason!==policy?reason:status(policy||'Interpretation unreviewed'))+'</p><p>'+limitation+'</p>'+
     dl([line('Available source records',count('n_available')),line('Missing source records',count('n_missing')),line('Schema type',value(r.column_type)),
-     line('Meaning and exact mapping',supplied?'<a href="DALYCARE_outputs.html?'+esc(mapping)+'">Open reviewed definition and provenance if supplied</a>':'No mapping table supplied. Verify the definition with the source owner.')]),r);
+     line('Meaning and exact mapping',supplied?previous+'<a href="DALYCARE_outputs.html?'+esc(mapping)+'">Open reviewed definition and provenance if supplied</a>':'No mapping table supplied. Verify the definition with the source owner.')]),r);
   }).join('');
   else if(table.id==='lab_npu_code_coverage'){
    const seen=new Set();answer=rows.filter(r=>{const key=JSON.stringify([r.table_name,r.code_column,r.lab_code]);if(seen.has(key))return false;seen.add(key);return true;}).map(r=>card(r.lab_code||'Observed laboratory usage', '<p>'+exact(r)+'</p>'+(r.lab_code?'<p>Recorded code: <strong>'+esc(r.lab_code)+'</strong></p><a href="DALYCARE_clinical.html#laboratory/lab-npu?'+esc(new URLSearchParams({q:r.lab_code,item:r.lab_code,source:r.table_name}))+'">Look up the pinned definition</a>':'<p>Observed code values withheld; their distribution has not met the publication requirements.</p>')+'<p>'+(r.n==null?'Usage counts not released.':value(r.n)+' source records; not a person count.')+' Stored result unit unverified. Official definition coverage and local clinical grouping are separate.</p>',r)).join('');
   }
   else if(table.id==='npu_display_dictionary')answer='<h2>Reference definitions</h2>'+rows.map(r=>card(r.code+' · '+(r.label||'Definition name unavailable'),dl([line('Official definition',esc(r.definition||'No definition in the pinned release')),line('Local readable alias',esc(r.label_da||'No local alias supplied')),line('Reference unit',esc(r.unit||r.unit_code||'Not specified')),line('System / specimen',esc(r.system||r.system_name||r.specimen||'See formal definition')),line('Release provenance',esc([r.source_label,r.source,r.version,r.retrieved_on,r.retrieved_at,r.retrieved_date,r.source_url].filter(Boolean).join(' · ')||'See pinned definition evidence below'))])+'<p>Reference definitions do not establish observed usage. A reference unit does not verify the stored result unit.</p>')).join('');
   else if(table.id==='semantic_dictionary'&&field&&rows.every(r=>r.data_shape!=='long_descriptor_table'))answer=rows.map(r=>card(r.clinical_variable||r.raw_column,'<p>'+exact(r)+'</p>'+dl([line('Meaning',esc(r.semantic_meaning||'Description unavailable')),line('Definition evidence',esc(r.evidence_file||'Not supplied'))])+'<p>Exact schema definition; this field-scoped result does not assess current measurement-name membership or a numeric distribution.</p>',r)).join('');
-  else if(table.id==='semantic_dictionary'&&source==='SP_VitaleVaerdier'){
+  else if(table.id==='semantic_dictionary'&&(source==='SP_VitaleVaerdier'||rows.some(r=>r.data_shape==='long_descriptor_table'))){
    const descriptors=rows.filter(r=>r.raw_descriptor&&r.data_shape==='long_descriptor_table'),current=descriptors.filter(r=>r.evidence_file==='current panel: vital_descriptors'&&r.mapping_status!=='saved_definition_inventory_unassessed'),saved=descriptors.filter(r=>!current.includes(r));
    const group=items=>{const grouped=new Map();for(const row of items){const key=JSON.stringify([row.source_name,row.raw_column,row.raw_descriptor]);if(!grouped.has(key))grouped.set(key,[]);grouped.get(key).push(row);}return [...grouped.values()];};
-   const descriptor=items=>{const r=items[0],returnTo='DALYCARE_outputs.html?'+new URLSearchParams({table:'semantic_dictionary',source:r.source_name,field:r.raw_column,item:r.semantic_id||''});return card(r.clinical_variable||r.raw_descriptor,'<p><strong>'+esc(r.raw_descriptor)+'</strong> · '+esc(r.semantic_meaning||'Description unavailable')+'</p>'+dl([line('Required filter','<code>'+esc(r.source_name)+'.'+esc(r.evidence_filter)+'</code>'),line('Distinct result columns',items.map(item=>'<a href="'+esc(window.DALYCARE_SHELL.fieldLink(item.source_name,item.value_column,returnTo))+'"><code>'+esc(item.source_name)+'.'+esc(item.value_column)+'</code></a>').join('<br>'))]),{});};
-   const selected=window.DALYCARE_SHELL.route?.().item,selectedRow=selected&&descriptors.find(r=>r.semantic_id===selected),sameSelected=r=>!selectedRow||r.source_name===selectedRow.source_name&&r.raw_column===selectedRow.raw_column&&r.raw_descriptor===selectedRow.raw_descriptor;
-   answer='<h2>Supported current measurement names</h2><p>Counts withheld or not supplied. This inventory may be partial; omitted names are not established as absent. Separate descriptors and result columns remain separate.</p>'+dl([line('Measurement-name column',[...new Set(descriptors.map(r=>r.source_name+'.'+r.raw_column))].map(name=>'<code>'+esc(name)+'</code>').join(', ')||'Not identified in this evidence scope'),line('Time column',window.DALYCARE_SEARCH?.fields.some(f=>window.DALYCARE_SEARCH.sources[f[0]]==='SP_VitaleVaerdier'&&f[1]==='recorded_time')?'<code>SP_VitaleVaerdier.recorded_time</code>':'Not identified'),line('Stored unit','Unverified; reference names do not verify stored units')])+'<p>No descriptor-specific grouped numeric result supplied. A shared result-column profile is not a distribution for each measurement name.</p>'+(group(current.filter(sameSelected)).map(descriptor).join('')||'<p>Current descriptor membership is unassessed or no supported names were released. Exact schema fields remain available.</p>')+'<h2>Reference-only names</h2>'+(group(saved.filter(sameSelected)).map(descriptor).join('')||'<p>The reference vocabulary provides additional definitions without establishing current observations.</p>');
+   const resultLink=item=>{
+    const url=replay(item);
+    return (url&&!criteria.measurement?definition(item)+' · ':'')+'<a href="'+esc(window.DALYCARE_SHELL.fieldLink(item.source_name,item.value_column,url||undefined))+'">Record profile · <code>'+esc(item.source_name)+'.'+esc(item.value_column)+'</code></a>';
+   };
+   const descriptor=items=>{const r=items[0];return card(r.clinical_variable||r.raw_descriptor,'<p><strong>'+esc(r.raw_descriptor)+'</strong> · '+esc(r.semantic_meaning||'Description unavailable')+'</p>'+dl([line('Required filter','<code>'+esc(r.source_name)+'.'+esc(r.evidence_filter)+'</code>'),line('Distinct result columns',items.map(resultLink).join('<br>'))]),{});};
+   if(criteria.measurement)answer='<p><strong>'+(current.length?'Current measurement name · Counts withheld or not supplied':'Reference-only name · Current observations unverified')+'</strong></p>'+
+    descriptor(descriptors)+'<p>Definition evidence · '+esc(rows[0].evidence_file||'Source unavailable')+'. Stored unit unverified. A shared column profile cannot establish this measurement’s distribution.</p>';
+   else
+   answer='<h2>Supported current measurement names</h2><p>Counts withheld or not supplied. This inventory may be partial; omitted names are not established as absent. Separate descriptors and result columns remain separate.</p>'+dl([line('Measurement-name column',[...new Set(descriptors.map(r=>r.source_name+'.'+r.raw_column))].map(name=>'<code>'+esc(name)+'</code>').join(', ')||'Not identified in this evidence scope'),line('Time column',source==='SP_VitaleVaerdier'&&window.DALYCARE_SEARCH?.fields.some(f=>window.DALYCARE_SEARCH.sources[f[0]]==='SP_VitaleVaerdier'&&f[1]==='recorded_time')?'<code>SP_VitaleVaerdier.recorded_time</code>':'Not identified'),line('Stored unit','Unverified; reference names do not verify stored units')])+'<p>No descriptor-specific grouped numeric result supplied. A shared result-column profile is not a distribution for each measurement name.</p>'+(group(current).map(descriptor).join('')||'<p>Current descriptor membership is unassessed or no supported names were released. Exact schema fields remain available.</p>')+'<h2>Reference-only names</h2>'+(group(saved).map(descriptor).join('')||'<p>The reference vocabulary provides additional definitions without establishing current observations.</p>');
 
   }
   else if(/^atlas_(temporal_coverage|spatial_region_counts|date_quality_counts|coverage_status)/.test(table.id)){
@@ -136,18 +148,27 @@
    }
    answer=shortcuts+'<p>'+policyFields.length+' configured policy fields'+(source?' for '+esc(source):'')+' · '+discovered.length+' discovered schema fields in this source scope. This page shows '+rows.filter(r=>r.summary_status==='published').length+' published summaries among '+rows.length+' displayed field outcomes.</p>'+answer;
   }
+  if(result.measurements?.length){
+   const shown=new Set(rows.filter(r=>r.data_shape==='long_descriptor_table').map(r=>r.semantic_id));
+   const links=result.measurements.filter(r=>!shown.has(r.semantic_id)&&replay(r));
+   if(links.length)answer='<details'+(links.length<=12?' open':'')+'><summary>Measurement definitions using this field · '+links.length+'</summary>'+
+    '<p>Select a name and result column to verify the exact mapping and its citation. Definitions alone do not establish observations.</p>'+
+    '<ul class="result-list">'+links.map(r=>'<li>'+definition(r)+'</li>').join('')+'</ul></details>'+answer;
+  }
   const contextSource=source||([...new Set(rows.map(sourceOf).filter(Boolean))].length===1?sourceOf(rows[0]):'');if(contextSource)answer+=context({source_name:contextSource,raw_column:field});
   if(['npu_display_dictionary','lab_npu_code_coverage'].includes(table.id))answer+='<p><a href="DALYCARE_outputs.html?table=npu_display_dictionary">Reference definitions</a></p>';
   const title=esc(table.title),raw='<div class="table-scroll" tabindex="0" role="region" aria-label="'+title+' · Scroll for more columns"><table><caption>'+title+'</caption><thead><tr>'+rawColumns.map(c=>'<th scope="col">'+esc(c.label||c.key)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(row=>'<tr>'+rawColumns.map(c=>'<td>'+esc(format(row[c.key],c.key,row))+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
   const range=rows.length&&result.next_offset!=null?' · Showing '+(result.next_offset-rows.length+1)+'–'+result.next_offset:'';
   const directory=window.DALYCARE_DIRECTORY;
-  const identity=[table.id,source,field,directory?.run_id,directory?.build_id&&'build '+directory.build_id].filter(Boolean).map(esc).join(' / ');
+  const selected=criteria.measurement&&rows[0],url=selected&&replay(selected);
+  const identity=[table.id,source,field,selected?.raw_descriptor,selected?.value_column,directory?.run_id,directory?.build_id&&'build '+directory.build_id].filter(Boolean).map(esc).join(' / ');
+  const citation=url?'<br>Replay or paste this citation in the atlas search<br><a data-replay aria-label="Replay exact measurement" href="'+esc(url)+'"><code>'+esc(url)+'</code></a>':'';
   const limit=table.status==='limited'?'<p class="scope">Limited evidence · '+esc(table.reason||'Completeness unverified')+'</p>':'';
   const basis=table.row_grain?'<p>'+esc(table.row_grain)+'</p>':'';
   const csv=reference?'':'<a download href="downloads/'+esc(table.id)+'.csv">Download complete screened table · '+title+' · All scopes</a>';
   const evidence=rows.length?'<details'+(!answer?' open':'')+'><summary>Inspect screened evidence · '+title+'</summary>'+basis+raw+csv+'</details>':'';
   target.innerHTML=limit+answer+'<p class="evidence-caption">Source-field context is retained when values are withheld. '+esc(origin)+' · '+(result.complete===false?'At least ':'')+result.total_matches+' matching screened rows'+range+
-   (result.reference_context?' · Navigation context only; reference definitions do not establish observed membership':'')+'<br><code>'+identity+'</code></p>'+evidence+
+   (result.reference_context?' · Navigation context only; reference definitions do not establish observed membership':'')+'<br>'+(url?identity+citation:'<code>'+identity+'</code>')+'</p>'+evidence+
    (result.complete!==false&&result.next_offset<result.total_matches?'<button data-next>Next page</button>':'');
   target.querySelectorAll('[data-definition]').forEach(button=>button.onclick=()=>window.DALYCARE_SHELL.showDefinition(rows[Number(button.dataset.definition)],true));
  }

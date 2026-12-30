@@ -9,6 +9,33 @@
   const registry='registry_field_summaries', profiles='column_profiles', labs='lab_npu_code_coverage';
   const semantic='semantic_dictionary', vitals='SP_VitaleVaerdier', reference='npu_reference_search';
   const pageSize=12;
+  // One decision per exact pair, in the same order as the screened shards.
+  // Never infer permission from a label, a count, or a published row alone.
+  function registryAuthority(table,s,f){
+    const closed={field_protection:'unknown',effective_action:'abstain',evidence_scope:'unavailable',
+      decision_reason:'Registry permission unavailable. Cite identity only and check with the data custodian.'};
+    if(!s||!f||!Array.isArray(table?.shards)||!Array.isArray(table.authority)||!Array.isArray(table.decision_indices))return closed;
+    let offset=0,hit=-1;
+    for(const shard of table.shards){
+      if(!Array.isArray(shard?.fields))return closed;
+      for(const pair of shard.fields){
+        if(!Array.isArray(pair)||pair.length!==2)return closed;
+        if(pair[0]===s&&pair[1]===f){
+          if(hit!==-1)return closed;
+          hit=offset;
+        }
+        offset++;
+      }
+    }
+    if(hit===-1||offset!==table.decision_indices.length)return closed;
+    const i=table.decision_indices[hit],rule=Number.isSafeInteger(i)&&i>=0&&table.authority[i];
+    if(typeof rule?.decision_reason!=='string'||!rule.decision_reason.trim())return closed;
+    const {field_protection:p,effective_action:action,evidence_scope:scope}=rule;
+    if(action==='abstain'&&scope==='unavailable'&&['schema_only','protected_field','unknown'].includes(p))return rule;
+    if(p==='schema_only'&&((action==='cite_grouped'&&scope==='distribution')||
+      (action==='cite_assessed_counts'&&scope==='assessed_counts_only')))return rule;
+    return closed;
+  }
   const text=x=>String(x??'');
   const escape=x=>text(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const lower=x=>text(x).trim().toLowerCase();
@@ -42,7 +69,7 @@
     '.ae-compare{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,17rem),1fr));gap:.5rem}.ae-compare section{background:white;border:1px solid #c7d9d6;padding:.65rem;border-radius:.4rem}'+
     '</style>';
 
-  function mount(container,options={}){
+  function mount(container,options={},fieldTools){
     const dir=window.DALYCARE_DIRECTORY, index=window.DALYCARE_SEARCH, reader=window.DALYCARE_OUTPUTS;
     let active=true,revision=0,timer,queue=Promise.resolve(),visible=[],returnFocus='';
     const state={
@@ -114,10 +141,13 @@
     }
     function assessment(r){
       const s=r.table_name,f=r.source_column;
-      const status=r.summary_status==='published'?'Published '+(r.kind==='numeric'?'numeric bands':'recorded codes'):
+      const authority=registryAuthority(byTable.get(registry),s,f);
+      const abstain=authority.effective_action==='abstain';
+      const status=r.summary_status==='published'?(abstain?'Identity only':'Published '+(r.kind==='numeric'?'numeric bands':'recorded codes')):
         plain(reader.formatValue(r.summary_status||'not_assessed','summary_status',r));
-      const note=count(r.denominator_n)?quantity(r.denominator_n,'distinct people')+' assessed'+(count(r.n_valid)?' · '+r.n_valid+' usable':''):'Person denominator unavailable';
-      return {table:registry,s,f,label:r.label,type:'Registry assessment',identity:key(s,f),status,note,
+      const note=abstain?(authority.field_protection==='protected_field'?'Protected field · identity only':'No registry counts approved'):
+        count(r.denominator_n)?quantity(r.denominator_n,'distinct people')+' assessed'+(count(r.n_valid)?' · '+r.n_valid+' usable':''):'Person denominator unavailable';
+      return {table:registry,s,f,label:r.label,type:'Registry assessment',identity:key(s,f),status,note,authority,
         terms:[r.topic,r.phase,r.summary_status,r.kind],absent:r.summary_status==='field_absent',row:r};
     }
     async function measurementRows(includeAll){
@@ -245,6 +275,7 @@
     function profile(r){
       if(!r)return '<p>Exact profile unavailable. Confirm the field with the source owner.</p>';
       if(r.is_sensitive||r.value_privacy_status==='protected_field'||r.numeric_privacy_status==='protected_field')return '<p>Protected field · schema only.</p>';
+      if(r.availability_privacy_status==='registry_identity_only')return '<p>Field identity only. Confirm permission with the data custodian before citing counts.</p>';
       const held=r.availability_privacy_status&&r.availability_privacy_status!=='published';
       const total=quantity(r.n_rows,'source records');
       const availability=held?'Availability withheld · '+plain(r.availability_privacy_status):
@@ -259,10 +290,11 @@
         const name=full(source,field);
         actions.push(link(output(profiles,source,field),'Record profile · '+name));
       };
-      let detail='';
+      let detail='',storage='';
       if(table===profiles){
         const values=await read(profiles,s,f);
         const detailRow=values.length===1&&values[0].table_name===s&&values[0].column_name===f?values[0]:null;
+        storage=detailRow?.column_type;
         detail=profile(detailRow);
         addField(s,f);
         // Check the descriptor only on preview. No assessment rows are needed for a profile.
@@ -275,10 +307,13 @@
         }
         if(byTable.has(semantic))actions.push(link(output(semantic,s,f),'Meaning and provenance · '+full(s,f)));
       }else if(table===registry){
-        const exclusions=[['n_missing','missing'],['n_unrecognised','unrecognised'],['n_invalid','invalid'],['n_conflicting','conflicting']]
+        const {authority}=item;
+        const abstain=authority.effective_action==='abstain';
+        const exclusions=abstain?[]:[['n_missing','missing'],['n_unrecognised','unrecognised'],['n_invalid','invalid'],['n_conflicting','conflicting']]
           .filter(([name])=>count(r[name])).map(([name,label])=>quantity(r[name],label));
-        detail='<p>'+escape([plain(r.topic),plain(r.phase),plain(r.kind),...exclusions].filter(Boolean).join(' · '))+'</p>';
-        if(r.kind==='numeric')detail+='<p>'+escape(r.unit_status==='verified'&&r.unit_code?'Verified stored unit · '+r.unit_code:'Stored unit unverified.')+'</p>';
+        detail='<p'+(abstain?' class="ae-stop"':'')+'><strong>'+(abstain?'Do not cite counts. ':'')+'</strong>'+escape(authority.decision_reason)+'</p>'+
+          '<p>'+escape([plain(r.topic),plain(r.phase),plain(r.kind),...exclusions].filter(Boolean).join(' · '))+'</p>';
+        if(r.kind==='numeric'&&authority.field_protection==='schema_only')detail+='<p>'+escape(r.unit_status==='verified'&&r.unit_code?'Verified stored unit · '+r.unit_code:'Stored unit unverified.')+'</p>';
         detail+='<p>One assessment per exact registry field. Check the form revision and event date before defining a study population.</p>';
         actions.push(link(output(registry,s,f),'Registry assessment · '+full(s,f)));
         if(!item.absent)addField(s,f);
@@ -292,7 +327,8 @@
       }else if(table===semantic){
         detail='<p>'+escape(r.semantic_meaning||'Definition unavailable')+'</p>'+
           '<p>Keep <code>'+escape(full(s,r.raw_column))+'</code> = <strong>'+escape(r.raw_descriptor)+'</strong> with <code>'+escape(full(s,f))+'</code>. The shared result column cannot establish this measurement’s distribution.</p>';
-        // A shared name field can span shards. Its first native page need not contain this descriptor.
+        const href=reader.measurementLink?.(r);
+        if(href)actions.push(link(href,'Exact measurement and citation · '+r.raw_descriptor+' · '+f));
         addField(s,r.raw_column);
         addField(s,f);
       }else if(table===labs){
@@ -309,6 +345,9 @@
       }
       if(code)actions.push(link(definition(code),'Pinned definition · '+code));
       if(s&&table!=='atlas_temporal_coverage'&&byTable.has('atlas_temporal_coverage'))actions.push(link(calendar(s),'Years and regions · '+s));
+      // Pass only the screened selection, never a row or the search text.
+      if(fieldTools&&exactField(s,f))actions.unshift(fieldTools({s,f,table,identity,storage,
+        label:exactField(s,f).label,item:table===semantic?r.semantic_id:''}));
       return '<div class="ae-preview">'+detail+'<p class="ae-mute">Evidence key · <code>'+escape(table+'.csv · '+identity)+'</code></p>'+
         '<p class="ae-mute">↗ Opens a local page in a new tab.</p><div class="ae-actions">'+actions.join('')+
         '<button type="button" data-ae-id="return-'+position+'" data-ae-return="'+position+'">Return to '+escape(item.code||full(s,f))+'</button></div></div>';
@@ -464,5 +503,5 @@
     container.innerHTML='<p role="status">Reading screened evidence…</p>';
     return {ready:refresh(state.focus),snapshot,destroy};
   }
-  window.AtlasEvidence={mount};
+  window.AtlasEvidence={mount,registryAuthority};
 })(window,document);

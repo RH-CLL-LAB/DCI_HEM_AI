@@ -2,6 +2,7 @@
 source("tests/helper.R")
 source("R/registry_summary_privacy.R")
 source("R/metadata_schema.R")
+source("R/metadata_export.R")
 source("tests/registry-v2-fixture.R")
 Sys.setenv(DALYCARE_MIN_CELL_COUNT = "5")
 work <- registry_v2_test_setup(tempdir())
@@ -32,7 +33,11 @@ canonical <- list(
 expect_true(atlas_registry_summary_audit(canonical$registry_field_summaries, ".")$ok)
 if (file.exists("R/metadata_registry.R")) source("R/metadata_registry.R")
 expect_true(exists("atlas_metadata_registry", mode = "function"), "No passive registry assessment available")
-result <- atlas_metadata_registry(canonical, resource)
+# This test isolates registry policy validation under explicit, non-sensitive
+# synthetic field classifications. Missing and protected cases have a separate matrix.
+dictionary_fields <- lapply(canonical$registry_field_summaries, function(r)
+  list(table_name = r$table_name, column_name = r$source_column, protection = "schema_only"))
+result <- atlas_metadata_registry(canonical, resource, dictionary_fields)
 wire <- registry_v2_json(result)
 parsed <- jsonlite::fromJSON(wire, simplifyVector = FALSE)
 atlas_meta_validate(parsed, atlas_meta_schema()$properties$registry)
@@ -62,21 +67,21 @@ for (status in c("missing", "conflicting", "invalid", "empty", "mixed", "suppres
               mixed = group(c("missing", "invalid"), c(10, 10)),
               suppressed = group("missing", 4), group(status, 20))
   row <- registry_v2_from_groups(stage, g, 5)
-  a <- atlas_metadata_registry(list(registry_field_summaries = list(row)), resource)$assessments[[1]]
+  a <- atlas_metadata_registry(list(registry_field_summaries = list(row)), resource, dictionary_fields)$assessments[[1]]
   expect_equal(a$summary_status, row$summary_status)
   expect_equal(a$evidence_scope, if (status == "suppressed") "unavailable" else "assessed_counts_only")
 }
 legacy <- atlas_registry_privacy_canonical(stage, 5, "no_values")
-old <- atlas_metadata_registry(list(registry_field_summaries = list(legacy)), resource)$assessments[[1]]
+old <- atlas_metadata_registry(list(registry_field_summaries = list(legacy)), resource, dictionary_fields)$assessments[[1]]
 expect_equal(old$evidence_scope, "unavailable")
 expect_true("data_status" %in% names(old) && is.null(old$data_status))
 expect_equal(atlas_metadata_registry(list(), resource), list(assessments = list(), policies = list()))
 duplicates <- canonical
 duplicates$registry_field_summaries <- list(published, published)
-expect_true(inherits(try(atlas_metadata_registry(duplicates, resource), silent = TRUE), "try-error"))
+expect_true(inherits(try(atlas_metadata_registry(duplicates, resource, dictionary_fields), silent = TRUE), "try-error"))
 ambiguous <- canonical
 ambiguous$damyda_numeric_fields <- list(configured, modifyList(configured, list(unit = "other")))
-expect_true(is.null(atlas_metadata_registry(ambiguous, resource)$assessments[[1]]$configured_unit))
+expect_true(is.null(atlas_metadata_registry(ambiguous, resource, dictionary_fields)$assessments[[1]]$configured_unit))
 
 # No orphaned, cross-field or stale numeric policy can authorize interpretation.
 index <- which(vapply(resource$fields, function(f)
@@ -94,7 +99,7 @@ for (case in c("missing", "checksum", "unit", "field", "evidence", "binding", "r
   if (case == "band") inputs$registry_field_summaries[[1]]$band_level <- 42
   if (case == "threshold") inputs$registry_field_summaries[[1]]$minimum_cell_count <- 1
   current$fields[[index]]$binding <- if (case == "missing") NULL else b
-  rejected <- atlas_metadata_registry(inputs, current)
+  rejected <- atlas_metadata_registry(inputs, current, dictionary_fields)
   expect_equal(rejected$policies, list(), case)
   expect_equal(rejected$assessments[[1]]$evidence_scope, "unavailable", case)
   expect_true(is.null(rejected$assessments[[1]]$verified_unit))

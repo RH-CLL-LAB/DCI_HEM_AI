@@ -968,7 +968,7 @@ atlas_run_impl <- function(project_root, source_map_path, output_root = "atlas_r
   manifest_paths <- c(output_paths,panel_paths,atlas_context_input_paths(run_dir,reconstructed$context,project_root),list(memory_log=memory_log_path))
   interpretation_status <- completion$summary$value[completion$summary$metric=='interpretation_status']
   atlas_lifecycle_stage(lifecycle,'website',interpretation_status)
-  site_paths <- write_static_atlas(run_dir,payload,project_root=project_root,output_evidence=reconstructed$tables,manifest_paths=manifest_paths,membership_spec=membership_spec)
+  site_paths <- write_static_atlas(run_dir,payload,project_root=project_root,output_evidence=reconstructed$tables,manifest_paths=manifest_paths,membership_spec=membership_spec,build_origin="collection")
   atlas_lifecycle_stage(lifecycle,'packaging')
   if(!exists('atlas_package_site',mode='function'))source(file.path(project_root,'R/publication.R'),local=TRUE)
   archive_path<-atlas_publication_boundary(atlas_package_site(file.path(run_dir,'site')),phase='packaging')

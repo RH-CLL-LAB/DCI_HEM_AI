@@ -367,7 +367,7 @@ atlas_site_destination <- function(site_dir) {
   file.path(normalizePath(parent,winslash='/',mustWork=TRUE),basename(path))
 }
 
-atlas_write_site_bundle <- function(site_dir,payload,tables,project_root='.',provenance='legacy_payload',manifest_paths=list(),membership_spec=NULL,transport_version=NULL) {
+atlas_write_site_bundle <- function(site_dir,payload,tables,project_root='.',provenance='legacy_payload',manifest_paths=list(),membership_spec=NULL,transport_version=NULL,build_origin=NULL,parent_build_id=NULL) {
   if(!exists('atlas_public_manifest',mode='function'))source(file.path(project_root,'R/publication.R'),local=TRUE)
   output <- atlas_site_destination(site_dir)
   transport_version <- atlas_transport_version(transport_version)
@@ -378,6 +378,11 @@ atlas_write_site_bundle <- function(site_dir,payload,tables,project_root='.',pro
   manifest_paths$clinical_source_membership <- membership_path
   registry <- atlas_output_registry(project_root); minimum <- atlas_effective_threshold(payload)
   atlas_transport_usage(payload,atlas_transport_limit(registry$input_max_bytes),reject_proto=TRUE)
+  if(!isNamespace(environment(atlas_write_site_bundle))) {
+    for(helper in c('metadata_schema.R','metadata_registry.R','metadata_export.R','metadata_page.R','metadata_review.R'))
+      source(file.path(project_root,'R',helper),local=TRUE,encoding='UTF-8')
+  }
+  if(is.null(build_origin)) build_origin <- if(identical(provenance,'csv_outputs')) 'retained_outputs' else 'legacy_snapshot'
   if(!exists('atlas_public_privacy',mode='function')) source(file.path(project_root,'R/public_privacy.R'),encoding='UTF-8')
   if(!provenance %in% c('csv_outputs','legacy_payload')) stop('Invalid entry provenance',call.=FALSE)
   logical <- payload; ids <- vapply(registry$artifacts,function(s)s$id,character(1))
@@ -389,6 +394,7 @@ atlas_write_site_bundle <- function(site_dir,payload,tables,project_root='.',pro
   if(!exists('atlas_metadata_context',mode='function'))source(file.path(project_root,'R/metadata_privacy.R'),local=TRUE)
   metadata_context<-atlas_metadata_context(logical,project_root)
   safe <- atlas_public_privacy(logical,project_root,minimum,metadata_context)
+  safe <- atlas_screen_registry_authority(safe,project_root)
   atlas_evidence_audit(safe,project_root,minimum,metadata_context)
   build_id <- paste(sample(c(0:9,letters[1:6]),32,replace=TRUE),collapse='')
   synthetic<-identical(Sys.getenv('DALYCARE_SYNTHETIC_VALIDATION'),'TRUE')||startsWith(payload$run_id %||% '','SYNTHETIC')
@@ -492,8 +498,21 @@ atlas_write_site_bundle <- function(site_dir,payload,tables,project_root='.',pro
       relative <- paste0('output-shards/',id,'-',shard_id,'.js');write(relative,item$script)
       total <- total+item$bytes
       table$shards[[i]] <- list(id=shard_id,src=relative,rows=length(parts[[i]]),bytes=item$bytes,asset_bytes=nchar(enc2utf8(item$script),type='bytes'))
-      if(id%in%c('column_profiles','registry_field_summaries','semantic_dictionary'))table$shards[[i]]$fields<-lapply(jsonlite::fromJSON(item$data,simplifyVector=FALSE),function(r)list(r[[if(id=='semantic_dictionary')'source_name' else 'table_name']],r[[if(id=='semantic_dictionary')'raw_column' else if(id=='column_profiles')'column_name' else 'source_column']]))
+      if(id%in%c('column_profiles','registry_field_summaries','semantic_dictionary')) {
+        screened <- jsonlite::fromJSON(item$data,simplifyVector=FALSE)
+        table$shards[[i]]$fields <- lapply(screened,function(r)list(r[[if(id=='semantic_dictionary')'source_name' else 'table_name']],r[[if(id=='semantic_dictionary')'raw_column' else if(id=='column_profiles')'column_name' else 'source_column']]))
+        if(id=='semantic_dictionary') {
+          # Sparse, zero-based locator into these screened rows. Source and name column are in fields.
+          measures <- which(vapply(screened,function(r) identical(r$data_shape,'long_descriptor_table') &&
+            all(vapply(list(r$semantic_id,r$raw_descriptor,r$value_column),function(x)is.character(x)&&nzchar(trimws(x)),logical(1))),logical(1)))
+          if(length(measures)) table$shards[[i]]$measurements <- lapply(measures,function(j) {
+            r <- screened[[j]]
+            list(j-1L,r$semantic_id,r$raw_descriptor,r$value_column)
+          })
+        }
+      }
     }
+    if(id=='registry_field_summaries') table <- atlas_registry_descriptor_decisions(table, rows, safe, public_registry)
     catalog_tables[[length(catalog_tables)+1L]] <- table
     write(paste0('table-descriptors/',id,'.js'),paste0('window.DALYCARE_OUTPUTS.registerDescriptor(',atlas_bundle_json(list(schema_version=1L,build_id=build_id,table=table)),');\n'))
   }
@@ -504,7 +523,7 @@ atlas_write_site_bundle <- function(site_dir,payload,tables,project_root='.',pro
   directory<-list(synthetic_validation=synthetic,schema_version=2L,build_id=build_id,run_id=payload$run_id %||% '',minimum_cell_count=minimum,tables=lapply(catalog_tables,function(t)c(t[intersect(c('id','title','status','represented_row_count'),names(t))],list(descriptor=paste0('table-descriptors/',t$id,'.js')))))
   source_identity<-canonical$sources;if(!length(source_identity))source_identity<-safe$catalog_rows
   directory$sources<-lapply(Filter(function(r)is.list(r)&&is.character(r$table_name)&&length(r$table_name)==1L,source_identity),function(r)setNames(lapply(c('table_name','load_status','domain','subdomain'),function(k)r[[k]]),c('table_name','load_status','domain','subdomain')))
-  write('DALYCARE_entry.js',paste0('window.DALYCARE_ENTRY = ',atlas_bundle_json(list(metadata='metadata/index.html',synthetic_validation=synthetic,schema_version=1L,build_id=build_id,run_id=payload$run_id %||% '',provenance=provenance,outcomes=atlas_publication_outcomes(payload$publication_phase_summary %||% canonical$run_summary))),';\n'))
+  write('DALYCARE_entry.js',paste0('window.DALYCARE_ENTRY = ',atlas_bundle_json(list(metadata='metadata/index.html',synthetic_validation=synthetic,schema_version=1L,build_id=build_id,run_id=payload$run_id %||% '',provenance=provenance,build_origin=build_origin,parent_build_id=parent_build_id,outcomes=atlas_publication_outcomes(payload$publication_phase_summary %||% canonical$run_summary))),';\n'))
   write('DALYCARE_membership.js',paste0('window.DALYCARE_MEMBERSHIP = ',atlas_bundle_json(list(build_id=build_id,inventory=safe$clinical_source_inventory)),';\n'))
   reference<-atlas_reference_search(write,build_id,canonical,catalog_tables)
   if(!is.null(reference)){directory$tables[[length(directory$tables)+1L]]<-reference$directory;atlas_public_csv(file.path(stage,'downloads/npu_reference_search.csv'),vapply(reference$table$columns,function(c)c$key,character(1)),reference$rows)}
@@ -517,17 +536,20 @@ atlas_write_site_bundle <- function(site_dir,payload,tables,project_root='.',pro
   write('DALYCARE_search.js',paste0('window.DALYCARE_SEARCH = ',atlas_bundle_json(list(schema_version=1L,build_id=build_id,sources=as.list(sources),fields=fields)),';\n'))
   for(names in list(c('DALYCARE_atlas.html','DALYCARE_entry.js','atlas-entry.js','atlas-pages.css','atlas-workspace.js','atlas-workspace.css','DALYCARE_directory.js','DALYCARE_search.js'),c('DALYCARE_atlas.html','DALYCARE_entry.js','atlas-entry.js','atlas-pages.css','atlas-workspace.js','atlas-workspace.css','DALYCARE_directory.js','DALYCARE_search.js','atlas-reader.js','atlas-evidence.js'),c('DALYCARE_clinical.html','DALYCARE_directory.js','DALYCARE_search.js','atlas-reader.js','atlas-shell.js','atlas-topic.js','atlas-shell.css','atlas-topic.css')))if(sum(file.info(file.path(stage,names))$size)>524288)stop('Initial asset byte budget exceeded',call.=FALSE)
   atlas_loading_budget(stage,directory)
-  # Installed packages already bind the complete helper set in their namespace.
-  # Source runners load these together from the same checkout as the writer.
-  if(!isNamespace(environment(atlas_write_site_bundle))) {
-    for(helper in c('metadata_schema.R','metadata_registry.R','metadata_export.R','metadata_page.R'))
-      source(file.path(project_root,'R',helper),local=TRUE,encoding='UTF-8')
-  }
   metadata_tables <- if(is.null(reference)) catalog_tables else c(catalog_tables,list(reference$table))
-  atlas_write_metadata(stage,write,canonical,metadata_tables,directory,safe$privacy_metadata$policy_version,
+  metadata_document <- atlas_write_metadata(stage,write,canonical,metadata_tables,directory,safe$privacy_metadata$policy_version,
     provenance,atlas_publication_outcomes(payload$publication_phase_summary %||% canonical$run_summary),
-    public_registry,project_root)
-  atlas_public_manifest(stage,build_id,payload$run_id %||% '',safe$privacy_metadata$policy_version,project_root,payload$publication_phase_summary %||% canonical$run_summary)
+    public_registry,project_root,build_origin,parent_build_id)
+  atlas_public_manifest(stage,build_id,payload$run_id %||% '',safe$privacy_metadata$policy_version,project_root,payload$publication_phase_summary %||% canonical$run_summary,build_origin,parent_build_id)
+  # This directory is internal, outside the website, public manifest and site.zip.
+  review_base <- atlas_confined_path(parent,'reviewer')
+  if(!dir.exists(review_base) && !dir.create(review_base)) stop('Cannot create reviewer directory',call.=FALSE)
+  review_dir <- atlas_confined_path(parent,file.path('reviewer',build_id))
+  if(file.exists(review_dir)) stop('Review build ID already exists',call.=FALSE)
+  review_stage <- tempfile('.review-stage-',tmpdir=parent)
+  if(!dir.create(review_stage)) stop('Cannot create reviewer staging directory',call.=FALSE)
+  on.exit(if(dir.exists(review_stage)) unlink(review_stage,recursive=TRUE),add=TRUE)
+  atlas_stage_review(metadata_document,review_stage)
   files <- list.files(stage,recursive=TRUE,full.names=FALSE)
   if(any(file.info(file.path(stage,files))$size==0)) stop('Empty site asset',call.=FALSE)
   stage_assets <- as.list(setNames(file.path(stage,files),paste0('site_',seq_along(files))))
@@ -545,8 +567,8 @@ atlas_write_site_bundle <- function(site_dir,payload,tables,project_root='.',pro
   internal$path[site_rows] <- file.path(output,files)
   if(anyDuplicated(internal$relative_path) || any(internal$file_size_bytes[site_rows]!=file.info(file.path(stage,files))$size)) stop('Invalid staged manifest',call.=FALSE)
   write_csv(internal,manifest_stage)
-  # Promote the public directory and internal manifest as one recoverable pair.
-  moved_site <- moved_manifest <- published_site <- FALSE
+  # Promote site, build-specific review and internal manifest together, with rollback.
+  moved_site <- moved_manifest <- published_site <- published_review <- FALSE
   tryCatch({
     if(dir.exists(output)) {
       if(!file.rename(output,backup)) stop('Cannot preserve previous site',call.=FALSE)
@@ -558,8 +580,11 @@ atlas_write_site_bundle <- function(site_dir,payload,tables,project_root='.',pro
     }
     if(!file.rename(stage,output)) stop('Site publication failed',call.=FALSE)
     published_site <- TRUE
+    if(!file.rename(review_stage,review_dir)) stop('Review publication failed',call.=FALSE)
+    published_review <- TRUE
     if(!file.rename(manifest_stage,manifest)) stop('Manifest publication failed',call.=FALSE)
   },error=function(e) {
+    if(published_review) unlink(review_dir,recursive=TRUE)
     if(published_site) unlink(output,recursive=TRUE)
     if(moved_site && !file.rename(backup,output)) stop('Previous site retained at ',backup,call.=FALSE)
     if(moved_manifest && !file.rename(manifest_backup,manifest)) stop('Previous manifest retained at ',manifest_backup,call.=FALSE)

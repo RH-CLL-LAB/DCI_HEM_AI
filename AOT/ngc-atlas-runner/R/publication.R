@@ -64,13 +64,13 @@ atlas_publication_outcomes <- function(summary) {
   for(phase in c('collection','interpretation')){values<-lapply(Filter(function(row)identical(row$metric,paste0(phase,'_status')),summary),function(row)row$value);if(length(values)==1L&&values[[1]]%in%c('complete','partial','failed','not_started','running'))outcomes[[phase]]<-values[[1]]}
   outcomes
 }
-atlas_public_manifest <- function(stage,build_id,run_id,policy,project_root,summary=list()) {
+atlas_public_manifest <- function(stage,build_id,run_id,policy,project_root,summary=list(),build_origin=NULL,parent_build_id=NULL) {
   files<-sort(list.files(stage,recursive=TRUE,full.names=FALSE))
   records<-lapply(files,function(relative){path<-atlas_confined_path(stage,relative);list(path=relative,bytes=unname(file.info(path)$size),sha256=atlas_public_hash(path))})
   terminology_path<-file.path(project_root,'config/terminology/manifest.json')
   terminology<-if(file.exists(terminology_path))jsonlite::fromJSON(terminology_path,simplifyVector=FALSE) else list(state='not_included',reason='Pinned terminology manifest is not available in this runtime')
   outcomes<-atlas_publication_outcomes(summary)
-  manifest<-list(schema_version=1L,build_id=build_id,run_id=run_id,state=if(all(unlist(outcomes)=='complete'))'complete' else 'partial',outcomes=outcomes,privacy_policy_version=policy,terminology=terminology,files=records)
+  manifest<-list(schema_version=1L,build_id=build_id,run_id=run_id,build_origin=build_origin,parent_build_id=parent_build_id,state=if(all(unlist(outcomes)=='complete'))'complete' else 'partial',outcomes=outcomes,privacy_policy_version=policy,terminology=terminology,files=records)
   con<-file(file.path(stage,'public-manifest.json'),'wb');writeBin(charToRaw(enc2utf8(paste0(atlas_bundle_json(manifest),'\n'))),con);close(con)
   atlas_validate_public_site(stage);manifest
 }

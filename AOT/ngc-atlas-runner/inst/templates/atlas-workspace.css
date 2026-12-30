@@ -53,6 +53,9 @@
 .ws-steps label{display:block;color:var(--teal);font-weight:600;padding:.5rem 0}
 .ws-steps input{width:1.18rem;height:1.18rem;vertical-align:middle;accent-color:var(--teal)}
 #study-note{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}
+.ws-inspector{box-sizing:border-box;width:min(42rem,94vw);max-height:88vh;overflow:auto;overflow-wrap:anywhere;color:var(--ink);border:1px solid var(--line);border-radius:.5rem;padding:clamp(.65rem,3vw,1.4rem)}
+.ws-inspector::backdrop{background:#102e37a6}
+.ws-inspector .ws-origin{white-space:pre-line;border-top:1px solid var(--line);padding-top:.75rem}
 @media(max-width:55rem){
  .ws-intro{grid-template-columns:100%;gap:.25rem}
  .ws-intro .ws-tools{border-left:none;padding:0}

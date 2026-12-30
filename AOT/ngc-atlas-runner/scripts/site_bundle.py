@@ -561,7 +561,15 @@ def write_site_bundle(output_dir, payload, tables, project_root, provenance, man
                 relative = 'output-shards/'+table_id+'-'+shard_id+'.js'
                 write(relative,script); size=len(data.encode());total+=size
                 shard=dict(id=shard_id,src=relative,rows=len(part),bytes=size,asset_bytes=len(script.encode('utf-8')))
-                if table_id in ('column_profiles','registry_field_summaries','semantic_dictionary'):shard['fields']=[[r.get('source_name' if table_id=='semantic_dictionary' else 'table_name'),r.get('raw_column' if table_id=='semantic_dictionary' else 'column_name' if table_id=='column_profiles' else 'source_column')] for r in map(json.loads,part)]
+                if table_id in ('column_profiles','registry_field_summaries','semantic_dictionary'):
+                    screened = list(map(json.loads,part))
+                    shard['fields'] = [[r.get('source_name' if table_id=='semantic_dictionary' else 'table_name'),r.get('raw_column' if table_id=='semantic_dictionary' else 'column_name' if table_id=='column_profiles' else 'source_column')] for r in screened]
+                    if table_id=='semantic_dictionary':
+                        measures = [[j,r['semantic_id'],r['raw_descriptor'],r['value_column']] for j,r in enumerate(screened)
+                                    if r.get('data_shape')=='long_descriptor_table'
+                                    and all(isinstance(r.get(k),str) and r[k].strip() for k in ('semantic_id','raw_descriptor','value_column'))]
+                        if measures:
+                            shard['measurements'] = measures
                 table['shards'].append(shard)
             catalogue_tables.append(table)
             write('table-descriptors/'+table_id+'.js','window.DALYCARE_OUTPUTS.registerDescriptor('+compact(dict(schema_version=1,build_id=build_id,table=table))+');\n')

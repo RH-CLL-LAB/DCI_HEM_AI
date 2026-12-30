@@ -5,6 +5,19 @@
  let epoch=0,controller=null,activeRoute=null,referencePage=0,referenceQuery='';
  const el=id=>document.getElementById(id),state=(text,error=false)=>{el('load-state').textContent=text;el('load-state').setAttribute('role',error?'alert':'status');};
  function route(){const [fragment='',query='']=window.location.hash.replace(/^#/,'').split('?'),[tab='overview',sub='overview-summary']=fragment.split('/'),p=new URLSearchParams(query);for(const [k,v] of new URLSearchParams(window.location.search))p.set(k,v);const result={tab:p.get('qaTab')||p.get('tab')||tab,sub:p.get('qaSub')||p.get('sub')||sub,p,source:p.get('source')||'',field:p.get('field')||'',item:p.get('item')||'',q:p.get('qaSearch')||p.get('search')||p.get('q')||'',g:p.has('g')?p.get('g'):p.get('qaSearch')||p.get('search')||p.get('q')||''};
+  const binding=['descriptor','value_column','run','build'],bound=binding.some(k=>p.has(k)),params=new URLSearchParams(query);
+  for(const [k,v] of new URLSearchParams(window.location.search))params.append(k,v);
+  if(p.has('descriptor')||p.has('value_column')||/^current_(?:[a-f0-9]+_){3}[a-f0-9]+$/i.test(result.item)||
+     params.getAll('table').includes('semantic_dictionary')&&(bound||p.has('item'))){
+   // Older links supply only source, name field and ID. Never silently
+   // downgrade a partially specified or stale citation to that format.
+   const keys=['table','source','field','item',...(bound?binding:[])];
+   if(p.get('table')!=='semantic_dictionary'||keys.some(k=>params.getAll(k).length!==1||!p.get(k).trim())||
+      [...params.keys()].some(k=>!keys.includes(k)&&k!=='from'))result.invalid='The selector is incomplete or conflicting.';
+   else if(bound&&(p.get('build')!==directory.build_id||p.get('run')!==directory.run_id))result.invalid='The run or build differs from this export.';
+   else result.measurement={item:result.item,descriptor:p.get('descriptor'),value_column:p.get('value_column')};
+   return result;
+  }
   if(!result.field&&/^current_[0-9a-f]+_[0-9a-f]+$/.test(result.item)){try{const pair=result.item.slice(8).split('_').map(s=>decodeURIComponent(s.match(/../g).map(v=>'%'+v).join('')));if(index.sources.includes(pair[0])&&index.fields.some(f=>index.sources[f[0]]===pair[0]&&f[1]===pair[1])){result.source=pair[0];result.field=pair[1];}}catch{}}
   if(result.tab==='registries'){
    const registry=({'reg-damyda':'RKKP_DaMyDa','reg-lyfo':'RKKP_LYFO','reg-cll':'RKKP_CLL'})[result.sub];
@@ -151,11 +164,21 @@
   field.oninput=()=>{visit.filter=field.value;apply();};
   apply();
  }
+ function noMeasurement(reason,source,field){
+  const browse=new URLSearchParams({table:'semantic_dictionary'});
+  if(source)browse.set('source',source);
+  if(field)browse.set('field',field);
+  document.title=el('route-title').textContent='Check the measurement selection';
+  el('detail-content').innerHTML='<p>'+esc(reason)+'</p><p><a href="DALYCARE_outputs.html?'+esc(browse)+'">Browse broader definitions without this selection</a></p>';
+  state('No exact measurement verified. '+reason,true);
+  document.documentElement.dataset.atlasReady='route';
+ }
  async function showTable(id,q='',source='',field='',page=0,offset=null,explicitFull=false,criteria={},previous=[],move=false){
   const task=begin(),detail=el('detail-content');
   detail.innerHTML='';state('Loading screened evidence…');
   try{const table=await reader.ensureDescriptor(id);if(!current(task))return;
    if(!supplied(table)){
+    if(criteria.measurement)return noMeasurement('This export has no measurement table available.',source,field);
     detail.innerHTML='<article data-primary-answer><h2>'+esc(table.title)+'</h2><p><strong>No evidence supplied</strong> · '+esc(table.reason||table.status.replaceAll('_',' '))+'</p>'+
      '<p>This table cannot establish zero observations. Ask the source owner which records and dates were assessed.</p></article>'+contextLinks(source,field);
     state('Table unavailable · '+table.status.replaceAll('_',' '));
@@ -163,6 +186,7 @@
     return;
    }
    const result=await reader.scanTable(id,q,page,p=>{if(current(task))state('Searching screened rows: '+p.scanned_rows+' / '+p.total_rows);},task.signal,{...criteria,source,field,offset,explicitFull});if(!current(task))return;
+   if(criteria.measurement&&result.rows.length!==1)return noMeasurement('The identifier and fields do not resolve to one definition in this export.',source,field);
    if(id==='npu_reference_search'){referenceQuery=q;referencePage=page;}
    visit.scan=[id,q,source,field,page,offset,explicitFull,criteria,previous];
    window.DALYCARE_TOPIC.renderTable({table,result,source,field,criteria,esc,format:reader.formatValue,target:detail});
@@ -225,6 +249,7 @@
   el('detail-content').innerHTML='';el('search-results').innerHTML='';el('task-content').innerHTML='';el('route-content').innerHTML='';
   state('Loading topic…');
   try{
+   if(selected.invalid)return noMeasurement(selected.invalid,selected.source,selected.field);
    if(selected.error){
     document.title=el('route-title').textContent='Check the registry selection';
     el('detail-content').innerHTML='<p><a href="DALYCARE_clinical.html#registries/reg-overview">Choose a registry</a></p>';
@@ -249,7 +274,7 @@
    }
    const table=activeRoute.p.get('table');if(table){
     if(selected.q&&!(table==='npu_reference_search'&&/^NPU\d{5}$/i.test(selected.q))){el('detail-content').innerHTML='<p>Search requested: <strong>'+esc(selected.q)+'</strong>. Search the complete screened table on demand.</p><button id="start-table-search">Search table</button>';el('start-table-search').onclick=()=>showTable(table,selected.q,selected.source,selected.field);state('Ready: exact field matches shown; full table search requires Search table.');}
-    else if(table==='column_profiles'&&selected.source&&selected.field)await showField(selected);else await showTable(table,selected.q,selected.source,selected.field);
+    else if(table==='column_profiles'&&selected.source&&selected.field)await showField(selected);else await showTable(table,selected.q,selected.source,selected.field,0,null,false,{measurement:selected.measurement});
    }
    else if(activeRoute.field&&activeRoute.source)await showField(activeRoute);
    else if(/^NPU\d{5}$/i.test(activeRoute.item||activeRoute.field)){const selected=activeRoute,code=selected.item||selected.field,result=await searchReference(code);if(activeRoute===selected&&selected.item&&result?.total_matches===1)await showDefinition(result.rows[0]);}

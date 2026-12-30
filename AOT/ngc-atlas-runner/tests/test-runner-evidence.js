@@ -22,6 +22,13 @@ async function view(options={},alter=()=>{}){
   const index={schema_version:1,build_id:'test',sources:['Cloud','Sky'],fields:[[0,'Rise','Elevation'],[0,'RiseAlt','Elevation alternate'],[1,'Rise','Elevation'],[0,'<img onerror=bad>','']]};
   const directory={schema_version:2,build_id:'test',sources:[{table_name:'Cloud',load_status:'ok'},{table_name:'Sky',load_status:'unknown'}],
     tables:Object.keys(rows).map(id=>({id,title:id,status:'available',represented_row_count:rows[id].length}))};
+  const registry=directory.tables.find(t=>t.id==='registry_field_summaries');
+  registry.shards=[{fields:[['Cloud','Rise'],['Sky','Rise']]}];
+  registry.decision_indices=[0,1];
+  registry.authority=[
+    {field_protection:'schema_only',effective_action:'cite_grouped',evidence_scope:'distribution',decision_reason:'Approved fictional groups'},
+    {field_protection:'schema_only',effective_action:'abstain',evidence_scope:'unavailable',decision_reason:'Missing key'}
+  ];
   alter({index,directory,rows});
   const window={DALYCARE_SEARCH:index,DALYCARE_DIRECTORY:directory,DALYCARE_OUTPUTS:{
     ensureDescriptor:async id=>directory.tables.find(t=>t.id===id),
@@ -61,6 +68,13 @@ test('coverage year selection preserves withholding and excludes regional and ot
   assert.equal(snapshot.year,'2024');
   const other=await view({mode:'coverage',q:'Cloud / Place / NW'});
   assert.match(other.html,/Northwest/);assert.match(other.html,/25 (source )?records/);
+});
+test('an assessment without a matching decision never exposes counts',async()=>{
+  for(const damage of [t=>delete t.authority,t=>t.decision_indices.reverse()]){
+    const {html}=await view({mode:'measurements',q:'Rise'},({directory})=>damage(directory.tables.find(t=>t.id==='registry_field_summaries')));
+    assert.match(html,/No registry counts approved/);
+    assert.doesNotMatch(html,/40 (distinct )?people/);
+  }
 });
 test('assessments retain people, separate unavailable denominators and traverse short pages',async()=>{
   const {html}=await view({mode:'measurements',q:'Rise'});

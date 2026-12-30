@@ -29,6 +29,13 @@
   const fieldTable=tableId=>categoryProfiles.has(tableId)||['column_profiles','columns','damyda_numeric_fields'].includes(tableId);
   const id=value=>typeof value==='string' && /^[A-Za-z0-9_-]+$/.test(value);
   const utf8=value=>new TextEncoder().encode(value).length;
+  const present=v=>typeof v==='string'&&!!v.trim();
+  function measurementLink(r){
+    const c=catalogue();
+    if(![r.source_name,r.raw_column,r.semantic_id,r.raw_descriptor,r.value_column,c.run_id,c.build_id].every(present))return '';
+    return 'DALYCARE_outputs.html?'+new URLSearchParams({table:'semantic_dictionary',source:r.source_name,field:r.raw_column,
+      item:r.semantic_id,descriptor:r.raw_descriptor,value_column:r.value_column,run:c.run_id,build:c.build_id});
+  }
   function catalogue() {
     const c=window.DALYCARE_DIRECTORY || window.DALYCARE_OUTPUT_CATALOGUE;
     if (!c || c.schema_version!==(window.DALYCARE_DIRECTORY?2:1)) throw new Error('Unsupported or missing catalogue version');
@@ -52,6 +59,14 @@
       if(!Number.isInteger(shard.rows) || shard.rows<0 || shard.rows>MAX_ROWS || !Number.isInteger(shard.bytes) || shard.bytes<2 || shard.bytes>MAX_BYTES)throw new Error('Shard row or byte descriptor exceeds limit');
       if(own(shard,'asset_bytes')&&(!Number.isInteger(shard.asset_bytes)||shard.asset_bytes<shard.bytes||shard.asset_bytes>MAX_BYTES))throw new Error('Shard asset byte descriptor exceeds limit');
       if(own(shard,'fields')&&(!Array.isArray(shard.fields)||shard.fields.length!==shard.rows||shard.fields.some(pair=>!Array.isArray(pair)||pair.length!==2||pair.some(v=>typeof v!=='string'))))throw new Error('Invalid exact field locator');
+      if(own(shard,'measurements')){
+        const seen=new Set();
+        if(t.id!=='semantic_dictionary'||!shard.fields||!Array.isArray(shard.measurements))throw new Error('Invalid measurement index');
+        for(const m of shard.measurements){
+          if(!Array.isArray(m)||m.length!==4||!Number.isInteger(m[0])||!shard.fields[m[0]]||seen.has(m[0])||!m.slice(1).every(present))throw new Error('Invalid measurement locator');
+          seen.add(m[0]);
+        }
+      }
       if(t.id==='registry_field_summaries'&&Array.isArray(shard.fields))for(const pair of shard.fields){const key=JSON.stringify(pair);if(registryIdentities.has(key))throw new Error('Duplicate registry locator identity');registryIdentities.add(key);}
       shards.add(shard.id);
     }
@@ -130,6 +145,11 @@
           registryIds.add(identity);
         }
       }
+      for(const [i,item,descriptor,value] of r.s.measurements||[]){
+        const row=rows[i],[source,field]=r.s.fields[i];
+        if(row.data_shape!=='long_descriptor_table'||row.source_name!==source||row.raw_column!==field||row.semantic_id!==item||
+           row.raw_descriptor!==descriptor||row.value_column!==value)throw new Error('Measurement locator disagrees with screened row');
+      }
       settle(null,rows,r.s.bytes);
     }catch(error){settle(error);}
   }
@@ -145,16 +165,36 @@
     const needle=String(query||'').toLocaleLowerCase();
     try {
       check();
+      // Resolve before paging. The index is only a locator. Registration verifies
+      // every identity against the screened rows before returning a definition.
+      const measurements=[];
+      if(tableId==='semantic_dictionary'&&(criteria.measurement||criteria.field)){
+        for(const shard of t.shards)for(const [i,semantic_id,raw_descriptor,value_column] of shard.measurements||[]){
+          const [source_name,raw_column]=shard.fields[i];
+          if(criteria.measurement?semantic_id===criteria.measurement.item:
+             source_name===criteria.source&&[raw_column,value_column].includes(criteria.field)){
+            measurements.push({shard:shard.id,i,source_name,raw_column,semantic_id,raw_descriptor,value_column});
+          }
+        }
+      }
+      if(criteria.measurement){
+        const m=measurements[0],scope=criteria.measurement;
+        if(needle||measurements.length!==1||m.source_name!==criteria.source||m.raw_column!==criteria.field||
+           ((scope.descriptor!=null||scope.value_column!=null)&&(scope.descriptor!==m.raw_descriptor||scope.value_column!==m.value_column)))return {rows,complete:true,total_matches:0};
+        const data=await loadShard(tableId,m.shard);check();
+        return {rows:[data[m.i]],complete:true,total_matches:1,scanned_rows:data.length,next_offset:1};
+      }
       const locatedRegistry=tableId==='registry_field_summaries'&&t.shards.every(s=>Array.isArray(s.fields));
       if(locatedRegistry){const identities=new Set(),known=new Set(window.DALYCARE_REGISTRY_V2_RESOURCE.fields.map(r=>JSON.stringify([r.table_name,r.source_column])));for(const shard of t.shards)for(const pair of shard.fields){const key=JSON.stringify(pair);if(identities.has(key)||!known.has(key))throw new Error('Duplicate or unknown registry locator identity');identities.add(key);}}
       if(!needle&&((['column_profiles','semantic_dictionary'].includes(tableId)&&(criteria.source||criteria.field))||locatedRegistry)&&t.shards.every(s=>Array.isArray(s.fields))){
-        const match=pair=>(!criteria.source||pair[0]===criteria.source)&&(!criteria.field||pair[1]===criteria.field)&&(!Array.isArray(criteria.fields)||criteria.fields.includes(pair[1]));
-        const total=t.shards.reduce((n,s)=>n+s.fields.filter(match).length,0);let offset=0;
-        for(const shard of t.shards){const count=shard.fields.filter(match).length;check();if(count>0&&offset<start+PAGE_ROWS&&offset+count>start){const charge=shard.asset_bytes||shard.bytes;if(pageBytes&&(['column_profiles','registry_field_summaries','semantic_dictionary'].includes(tableId)||pageBytes+charge>pageLimit))break;pageBytes+=charge;const data=await loadShard(tableId,shard.id);check();
+        const match=shard=>(pair,i)=>(!criteria.source||pair[0]===criteria.source)&&(!criteria.field||pair[1]===criteria.field||
+          shard.measurements?.some(m=>m[0]===i&&m[3]===criteria.field))&&(!Array.isArray(criteria.fields)||criteria.fields.includes(pair[1]));
+        const total=t.shards.reduce((n,s)=>n+s.fields.filter(match(s)).length,0);let offset=0;
+        for(const shard of t.shards){const count=shard.fields.filter(match(shard)).length;check();if(count>0&&offset<start+PAGE_ROWS&&offset+count>start){const charge=shard.asset_bytes||shard.bytes;if(pageBytes&&(['column_profiles','registry_field_summaries','semantic_dictionary'].includes(tableId)||pageBytes+charge>pageLimit))break;pageBytes+=charge;const data=await loadShard(tableId,shard.id);check();
           if(data.some((row,i)=>rowSource(row)!==shard.fields[i][0]||fieldKey(row)!==shard.fields[i][1]))throw new Error('Exact field locator disagrees with screened rows');
-          const selected=data.filter(row=>match([rowSource(row),fieldKey(row)]));for(let i=Math.max(0,start-offset);i<selected.length&&rows.length<PAGE_ROWS;i++)rows.push(selected[i]);scanned+=data.length;
+          const selected=data.filter((_,i)=>match(shard)(shard.fields[i],i));for(let i=Math.max(0,start-offset);i<selected.length&&rows.length<PAGE_ROWS;i++)rows.push(selected[i]);scanned+=data.length;
         }offset+=count;}
-        return {rows,total_matches:total,scanned_rows:scanned,complete:true,reference_context,next_offset:start+rows.length};
+        return {rows,measurements,total_matches:total,scanned_rows:scanned,complete:true,reference_context,next_offset:start+rows.length};
       }
       if(!needle&&!criteria.source&&!criteria.field&&tableId!=='registry_field_summaries') {
         const total=t.shards.reduce((n,s)=>n+s.rows,0);let offset=0;
@@ -164,11 +204,12 @@
       const boundedScope=!needle&&!!(criteria.source||criteria.field)&&!criteria.explicitFull;let exhausted=true;
       for(const shard of t.shards){
         const charge=shard.asset_bytes||shard.bytes;if(boundedScope&&((pageBytes&&pageBytes+charge>pageLimit)||rows.length>=PAGE_ROWS)){exhausted=false;break;}if(boundedScope)pageBytes+=charge;
-        if(['column_profiles','semantic_dictionary'].includes(tableId)&&criteria.source&&Array.isArray(shard.fields)&&!shard.fields.some(pair=>Array.isArray(pair)&&pair[0]===criteria.source&&(!criteria.field||pair[1]===criteria.field)))continue;
+        if(['column_profiles','semantic_dictionary'].includes(tableId)&&criteria.source&&Array.isArray(shard.fields)&&!shard.fields.some(pair=>Array.isArray(pair)&&pair[0]===criteria.source&&(!criteria.field||pair[1]===criteria.field))&&!measurements.some(m=>m.shard===shard.id))continue;
         if(tableId==='npu_reference_search'&&/^npu\d{5}$/i.test(needle)&&typeof shard.first==='string'&&typeof shard.last==='string'&&(needle.toUpperCase()<shard.first||needle.toUpperCase()>shard.last))continue;
         check();const data=await loadShard(tableId,shard.id);check();for(const row of data){
         if(tableId==='registry_field_summaries'){const id=JSON.stringify([row.table_name,row.source_column]);if(registrySeen.has(id))throw new Error('Duplicate registry field identity');registrySeen.add(id);}
-        const inScope=(!criteria.source||rowSource(row)===criteria.source)&&(!criteria.field||fieldKey(row)===criteria.field)&&(!Array.isArray(criteria.fields)||criteria.fields.includes(fieldKey(row)));
+        const inScope=(!criteria.source||rowSource(row)===criteria.source)&&(!criteria.field||fieldKey(row)===criteria.field||
+          tableId==='semantic_dictionary'&&row.data_shape==='long_descriptor_table'&&row.value_column===criteria.field)&&(!Array.isArray(criteria.fields)||criteria.fields.includes(fieldKey(row)));
         const namesOnly=criteria.fieldNames===true&&fieldTable(tableId),alias=fieldTable(tableId)?[fieldLabel(row),own(sourceLabels,row.table_name)?sourceLabels[row.table_name]:''].join(' '):'';
         const matchesQuery=!needle||(namesOnly?[fieldKey(row),fieldLabel(row)].some(value=>String(value||'').toLocaleLowerCase().includes(needle)):t.columns.some(c=>row[c.key]!==null&&String(row[c.key]).toLocaleLowerCase().includes(needle))||alias.toLocaleLowerCase().includes(needle));
         if(inScope&&matchesQuery){if(matches>=start&&rows.length<PAGE_ROWS)rows.push(row);matches++;}
@@ -268,5 +309,5 @@
     registryPromise=new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='registry-v2.js';let timer;const fail=()=>{clearTimeout(timer);script.remove();registryPromise=null;reject(new Error('Registry validator unavailable or build mismatch; retry available'));};script.onerror=fail;script.onload=()=>{clearTimeout(timer);if(ready()){script.remove();resolve();}else fail();};timer=setTimeout(fail,15000);document.head.appendChild(script);});return registryPromise;
   }
 
-  window.DALYCARE_OUTPUTS={register,registerDescriptor,ensureDescriptor,registryResource,loadShard,scanTable,cancel,formatValue,tableFor,get cacheBytes(){return cacheBytes;}};
+  window.DALYCARE_OUTPUTS={register,registerDescriptor,ensureDescriptor,registryResource,loadShard,scanTable,cancel,formatValue,tableFor,measurementLink,get cacheBytes(){return cacheBytes;}};
 })(window,document);

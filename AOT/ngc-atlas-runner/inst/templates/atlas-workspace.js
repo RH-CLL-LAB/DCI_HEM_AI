@@ -107,7 +107,7 @@
   const sourceOf=d=>listed(diseases[d].source)?diseases[d].source:'';
   function searchForm(){
     return '<form id="ws-form" role="search"><label for="research-query">Find a topic, field, source, test, table, citation or evidence key</label>'+
-      '<div class="ws-find"><input id="research-query" type="search" maxlength="1024" required autocomplete="off" spellcheck="false" aria-describedby="ws-help" value="'+esc(current.q)+'">'+
+      '<div class="ws-find"><input id="research-query" type="search" maxlength="8192" required autocomplete="off" spellcheck="false" aria-describedby="ws-help" value="'+esc(current.q)+'">'+
       '<button class="ws-btn ws-strong" type="submit">Search</button></div><p class="ws-hint" id="ws-help">English or Danish · Keep personal details out of searches.</p></form>';
   }
   function navigation(){
@@ -147,6 +147,14 @@
     const matches=[...text.matchAll(/\b(before|prior to|preceding|inden|after|efter|following|subsequent to|during|under|from|fra)\b/g)];
     if(matches.length!==1)return {};
     const [m]=matches,after=text.slice(m.index+m[0].length);
+    // A diagnosis interval cannot also order a specimen or infection. Keep
+    // the same uncertainty in results, topics and the worked study note.
+    if((kidney.test(text)||infection.test(text))&&therapy.test(text)){
+      const boundary=/[,;.!?]|\b(?:and|but|og|men)\b/;
+      const clause=text.slice(0,m.index).split(boundary).at(-1)+m[0]+after.split(boundary)[0];
+      if(diagnosis.test(text)||/\b(?:pre|post)[ -]?(?:treatment|therapy)\b/.test(text)||
+        [kidney,infection,therapy].some(re=>re.test(text)&&!re.test(clause)))return {};
+    }
     const relation=/after|efter|following|subsequent/.test(m[0])?'After':/during|under/.test(m[0])?'During':/from|fra/.test(m[0])?'From':'Before';
     const words=[['admission',/admission|admitted|indlag|indlaeg|hospitali[sz]/],['discharge',/discharge|udskriv/],['treatment',therapy],['infection',infection],['diagnosis',diagnosis],['creatinine',kidney],['response',response]];
     const events=words.map(([id,re])=>[id,after.search(re)]).filter(a=>a[1]>=0).sort((a,b)=>a[1]-b[1]);
@@ -178,14 +186,26 @@
     if(!order?.warning)return '';
     return order.warning+' · The example checks '+studies[d].title.toLowerCase()+'. Do not apply this example to the search. Verify the event sequence separately.';
   }
+  // A population qualifier or another endpoint must never supply a missing
+  // interval boundary. Recognise only a whole, two-event question.
+  function interval(q){
+    const pair=fold(q.toLowerCase().replace(/\bfør\b/g,'before'))
+      .replace(/^(?:(?:cll|myeloma|lymphoma|time|interval|tid|from|fra) +)*/,'')
+      .replace(/[?.]$/,'').replace(/,\s*|\s+/g,' ')
+      .replace(/\b(?:diagnosis|diagnosen?|diagnosedato)\b/g,'D')
+      .replace(/\b(?:first |forste )?(?:treatment|therapy|behandling(?:en)?)\b/g,'T')
+      .replace(/\b(?:before|inden|prior to|to|til)\b/g,'<').replace(/\b(?:after|efter|following)\b/g,'>')
+      .replace(/^([<>]) ([DT]) ([DT])(?: begins)?$/,'$3 $1 $2');
+    if(pair==='D < T'||pair==='T > D')return 'Diagnosis → treatment';
+    if(pair==='T < D'||pair==='D > T')return 'Treatment → diagnosis';
+    return 'Event order unresolved. Which two events define the interval?';
+  }
   function eventNote(q){
     const text=fold(q),{relation,anchor}=timing(q);
     const order=anchor?relation+' '+anchor:'Event order unresolved';
     if(admission.test(text))return order+' · Verify admission and discharge dates, episode boundaries and transfers with the hospital data manager. No ordered events were tested.';
     if(diagnosis.test(text) && therapy.test(text)){
-      const arrow=anchor==='diagnosis'||anchor==='treatment';
-      const forward=anchor==='diagnosis'?relation!=='Before':relation==='Before';
-      return (arrow&&relation!=='During'?(forward?'Diagnosis → treatment':'Treatment → diagnosis'):order)+' · Verify both event dates and the requested order separately. No interval was calculated.';
+      return interval(q)+' · Verify both event dates and the requested order separately. No interval was calculated.';
     }
     if(therapy.test(text)||/\bdose\b/.test(text)) return order+' · Verify actual administration, the time window, repeats and same-day rules. A planned dose is insufficient.';
     if(/biops|specimen/.test(text))return 'Verify specimen collection, report and diagnosis dates independently with pathology.';
@@ -245,8 +265,34 @@
       if(host.isConnected)host.innerHTML=citationStop('The field index is unavailable.');
     }
   }
+  async function checkMeasurement(host,{table,source,field,item,descriptor,value_column}){
+    try{
+      await loadEvidence();
+      if(!host.isConnected)return;
+      const reader=window.DALYCARE_OUTPUTS;
+      const result=await reader.scanTable(table,'',0,null,null,{source,field,measurement:{item,descriptor,value_column}});
+      if(!host.isConnected)return;
+      // Only a screened row can generate the URL, never user-supplied text.
+      const link=compatible()&&result.complete&&result.total_matches===1&&reader.measurementLink(result.rows[0]);
+      host.innerHTML=link?small('Measurement, run and build match this export.')+
+        chips(external('Open exact measurement',link)):citationStop('Measurement selector does not match one definition.');
+    }catch{if(host.isConnected)host.innerHTML=citationStop('The measurement index is unavailable.');}
+  }
   function catalogueResult(q){
     const render=body=>title('Search results',q)+'<div id="matches">'+body+'</div>'+searchForm();
+    const prefix='DALYCARE_outputs.html?';
+    if(q.startsWith(prefix)){
+      const p=new URLSearchParams(q.slice(prefix.length));
+      const keys=['table','source','field','item','descriptor','value_column','run','build'];
+      const ok=q.length<=8192&&!q.includes('#')&&p.size===keys.length&&
+        keys.every(k=>p.get(k)?.trim()&&!/[\u0000-\u001f\ufffd]/.test(p.get(k)))&&
+        p.get('table')==='semantic_dictionary'&&p.get('run')===entry.run_id&&p.get('build')===entry.build_id&&
+        ['field','value_column'].every(k=>fields().some(f=>f.source===p.get('source')&&f.f===p.get(k)));
+      if(!ok)return render(citationStop('Incomplete, stale or unknown measurement selector.'));
+      const view=current;
+      queueMicrotask(()=>{if(current===view)checkMeasurement(document.getElementById('ws-citation'),Object.fromEntries(p));});
+      return render('<div role="status" id="ws-citation">Checking the exact measurement…</div>');
+    }
     if(q.toLowerCase()==='metadata'&&entry.metadata===metadata){
       return render(chips(external('Metadata',metadata))+small('Review the screened catalogue, field mappings and policy definitions for this build.'));
     }
@@ -416,6 +462,7 @@
       'Field dictionary · up to eight name matches per step, each unverified.',
       ...rows.map(({t,refs})=>guide(d,t)[0]+' — '+(refs.map(reference).join(', ')||'No candidate in index')),
       'No person-level linkage or outcome was tested.',
+      originNote(),
       'Run '+(entry.run_id||'unspecified')+' · build '+entry.build_id].join('\n');
     return title('Worked study · '+dis.title,s.title)+
       (uncertain?callout('Endpoint unresolved.',endpointLimit):'')+
@@ -466,6 +513,67 @@
     });
     return dependencies;
   }
+  function originNote(){
+    return 'Collection · '+(entry.outcomes?.collection||'unknown')+' · Interpretation · '+(entry.outcomes?.interpretation||'unknown')+
+      '\nBuild origin · '+(entry.build_origin||'unknown')+' · Provenance · '+(entry.provenance||'unknown')+
+      '\nParent build · '+(entry.parent_build_id||(entry.build_origin==='collection'?'none (fresh collection)':'unknown'));
+  }
+  const fieldTools=selection=>'<button type="button" aria-haspopup="dialog" data-field-meta="'+
+    esc(JSON.stringify(selection))+'">Field metadata · '+esc(selection.s+'.'+selection.f)+'</button>';
+  // Keep the live preview, filters and review steps mounted. Even browser Back
+  // can close this dialog without reloading the document or replaying a search.
+  let inspector,invoker;
+  function reopenField(){
+    const saved=current.overlay,button=root.querySelector('.ae-preview [data-field-meta]');
+    if(saved&&saved.id===history.state?.overlay&&button?.dataset.fieldMeta===saved.selection)
+      inspect(saved.nav?document.querySelector('nav a[href="'+metadata+'"]'):button,button,true);
+  }
+  async function inspect(trigger,button,again=false){
+    if(inspector||!button?.isConnected||!compatible())return;
+    const {s,f,table,identity,storage,label,item}=JSON.parse(button.dataset.fieldMeta);
+    const dialog=document.createElement('dialog');
+    dialog.className='ws-inspector';
+    dialog.setAttribute('aria-labelledby','ws-selected');
+    dialog.innerHTML='<button autofocus type="button">Return to field</button>'+
+      '<h2 id="ws-selected">Field metadata · '+esc(s+'.'+f)+'</h2>'+
+      (label?'<p>'+esc(label)+'</p>':'')+
+      '<p class="ae-mute">Evidence key · <code>'+esc(table+'.csv · '+identity)+'</code></p>'+
+      '<div role="status">Checking table origin…</div>'+
+      '<p class="ws-origin">'+esc(originNote())+'</p>'+small('Run '+(entry.run_id||'unknown')+' · Build '+entry.build_id)+
+      external('Full metadata guide and verification',metadata);
+    root.append(dialog);
+    inspector=dialog;invoker=trigger;
+    if(!again){
+      current.overlay={nav:trigger!==button,selection:button.dataset.fieldMeta,id:++serial};
+      history.pushState({atlasDesk:current.id,session,overlay:serial},'');
+    }
+    const back=e=>{e.preventDefault();history.back()};
+    dialog.querySelector('button').onclick=back;
+    dialog.oncancel=back;
+    dialog.showModal();
+    const status=dialog.querySelector('[role=status]');
+    try{
+      const reader=window.DALYCARE_OUTPUTS,descriptor=await reader.ensureDescriptor(table);
+      if(!compatible()||descriptor.id!==table)throw new Error();
+      const source=dir.sources.find(r=>r.table_name===s);
+      let policy='';
+      if(/^RKKP_/.test(s)){
+        const registry=await reader.ensureDescriptor('registry_field_summaries').catch(()=>null);
+        const assessed=registry?.shards?.some(shard=>shard.fields?.some(([source,field])=>source===s&&field===f));
+        const rule=assessed&&window.AtlasEvidence.registryAuthority?.(registry,s,f);
+        policy=rule?callout('Registry assessment · '+rule.effective_action,
+          [rule.field_protection,rule.evidence_scope,rule.decision_reason].filter(Boolean).join(' · ')):
+          small('No registry assessment verified for this field.');
+      }
+      if(dialog!==inspector||!compatible())return;
+      status.innerHTML='<p><strong>Source load · '+esc(source?.load_status||'unknown')+'</strong>'+
+        (storage?' · Stored type · '+esc(storage):'')+'</p>'+policy+
+        '<p><strong>Table origin · '+esc(descriptor.provenance||'unknown')+'</strong> · '+esc(descriptor.status||'unknown')+
+        (descriptor.complete===false?' · incomplete':'')+'</p>'+
+        (descriptor.reason?small(descriptor.reason):'')+
+        small('One row · '+(descriptor.row_grain||'definition unknown'))+small('Count basis · '+(descriptor.count_basis||'unknown'));
+    }catch{status.textContent='Table origin unknown. Cannot verify this selection. Do not rely on it.';}
+  }
   async function mountEvidence(view){
     const host=document.getElementById('run-evidence');
     host.textContent='Opening local evidence…';
@@ -473,15 +581,18 @@
       await loadEvidence();
       if(!host.isConnected || current!==view)return;
       if(!compatible())throw new Error('Build changed');
-      controller=window.AtlasEvidence.mount(host,view.snapshot||view.options);
+      controller=window.AtlasEvidence.mount(host,view.snapshot||view.options,entry.metadata===metadata?fieldTools:null);
       await controller.ready;
+      if(host.isConnected&&current===view)reopenField();
     }catch{
       dependencies=null;
       if(host.isConnected)host.innerHTML=callout('Evidence unavailable.','Check that the complete export belongs to one build and reopen Home.');
     }
   }
   const pages={home,topic:question,results,domain:domainDetail,study:checklist,linkage:linkCheck,evidence:evidenceView,
-    studies:()=>title('Research workspace','Worked studies')+chips(names.map(study).join('')),
+    studies:()=>title('Research workspace','Worked studies')+
+      small(current.origin?'Resume to keep your question, warnings and reviewed steps. The choices below start new examples.':'Each choice starts a new example with no search context or marked steps.')+
+      '<h2>Start a new example</h2>'+chips(names.map(study).join('')),
     expired:()=>title('Local session','Your previous selection expired')+small('This page was reloaded or an older step expired. No broader selection was substituted. Choose your question and filters again.')};
   function show(view,restoreFocus=false,first=false){
     if(controller){current.snapshot=controller.snapshot();controller.destroy();controller=null;}
@@ -515,6 +626,7 @@
       if(view.view!=='study')view.origin=parent.view==='study'?parent.id:parent.origin;
       view.query=parent.view==='results'?parent.q:parent.query;
     }
+    if(view.view==='studies'&&parent)view.origin=parent.view==='study'?parent.id:parent.origin;
     if(view.view==='home'&&view.only)view.origin=parent?.origin;
     sessions.set(id,view);
     if(sessions.size>80)sessions.delete(sessions.keys().next().value);
@@ -526,6 +638,8 @@
     show(sessions.get(id)||{view:'expired'},true);
   }
   root.addEventListener('click',e=>{
+    const field=e.target.closest('[data-field-meta]');
+    if(field)return inspect(field,field);
     const el=e.target.closest('button[data-act]');
     if(!el)return;
     current.focus='[data-act="'+el.dataset.act+'"]';
@@ -559,16 +673,36 @@
     e.preventDefault();const node=root.querySelector('h1');node.focus({preventScroll:true});node.scrollIntoView({block:'start'});
   });
   history.scrollRestoration='manual';
-  window.addEventListener('popstate',e=>restore(e.state?.session===session?e.state.atlasDesk:null,false));
+  window.addEventListener('popstate',e=>{
+    const id=e.state?.session===session?e.state.atlasDesk:null,overlay=current.overlay;
+    if(inspector){
+      inspector.close();inspector.remove();inspector=null;
+      const target=invoker;invoker=null;
+      if(id===current.id){target?.focus();return;}
+    }
+    if(id===current.id&&overlay&&e.state?.overlay===overlay.id)return reopenField();
+    restore(id,false);
+  });
   const expired=history.state?.atlasDesk>1;
   const start={view:expired?'expired':'home',id:++serial};
   sessions.set(start.id,start);history.replaceState({atlasDesk:serial,session},'');
   root.hidden=false;
   document.body.classList.add('ws-active');
+  // Keep the research session in this document when consulting other pages.
+  for(const a of document.querySelectorAll('nav a[data-clinical-link],nav a[href="DALYCARE_outputs.html"]')){
+    a.target='_blank';a.rel='noopener';
+    a.title=a.textContent+' (new tab)';a.setAttribute('aria-label',a.title);
+    if(window.matchMedia('(min-width:40rem)').matches)a.append(' ↗');
+  }
   if(compatible()&&entry.metadata===metadata){
     const link=document.createElement('a');
     link.href=metadata;
+    link.target='_blank';link.rel='noopener';
     link.textContent='Metadata';
+    link.onclick=e=>{
+      const button=root.querySelector('.ae-preview [data-field-meta]');
+      if(button&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey){e.preventDefault();inspect(link,button);}
+    };
     document.querySelector('nav .shell')?.append(link);
   }
   document.querySelector('header h1').hidden=true;
