@@ -1,0 +1,13 @@
+* text=auto eol=lf
+config/npu-display-dictionary.csv -text
+config/terminology/** -text
+config/registry-summary-policy-v2.json -text
+inst/config/registry-summary-policy-v2.json -text
+config/mcl_triangle_count_value_mappings.tsv -text whitespace=cr-at-eol
+config/mcl_triangle_treatment_code_mappings.tsv -text whitespace=cr-at-eol
+
+# Preserve empty trailing TSV cells and pinned reference file bytes.
+config/*.tsv whitespace=-blank-at-eol,cr-at-eol
+config/terminology/** whitespace=cr-at-eol
+config/registry-summary-policy-v2.json whitespace=cr-at-eol
+inst/config/registry-summary-policy-v2.json whitespace=cr-at-eol

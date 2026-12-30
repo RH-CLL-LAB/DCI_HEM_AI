@@ -1,0 +1,78 @@
+Local source release audit
+
+Use Python 3.10+ and a complete local Git checkout. Run this tool from a
+trusted copy. It makes no network requests and makes no index, branch or
+commit changes. A passing result means the checked content matches the
+provided approvals. Independent review of the approvals is essential.
+
+Prepare the approvals separately
+
+Review the filenames, exact bytes and modes of every file in the software
+directory, including unmodified sources. Keep the approved inventory
+outside the candidate. Use a UTF-8 file without a header or blank rows.
+Each row contains three fields separated by one tab each.
+
+  1  Lowercase SHA-256 of the entire file as stored, without normalisation
+  2  Git mode 100644 or 100755
+  3  Full path relative to the selected root, using forward slashes
+
+For --scope products/tools the paths begin with products/tools/. Choose
+--scope . for an isolated source tree. Use the same scope in both copies
+when comparing the reported inventory digests. Check the actual Git tree
+IDs separately after committing. Windows filesystem permissions cannot
+establish Git executable bits. Index and history checks use Git modes.
+
+Reject confidential content, deployment settings, credentials, actual
+records, real aggregate values, unsafe fixtures, copied diagnostics, saved
+output, package archives, screenshots, local links and encoded data before
+approving any bytes. Check comments, examples, tests and commit messages.
+Never generate approvals from unchecked content as part of the audit.
+The tool rejects unexpected paths, unsafe modes, linked files, binary or
+non-UTF-8 content, external object pointers and files larger than 8 MiB.
+Keep scratch directories and ignored files outside the software directory.
+
+Run each command as a single line, replacing uppercase arguments.
+
+  python -B release/audit.py directory ROOT --scope SCOPE --allowlist FILES
+
+Compare the raw candidate before staging. Stage approved paths individually
+in the correct repository after checking the base, branch and destination.
+Review the complete staged diff, names, deletions, renames and permissions.
+
+  python -B release/audit.py staged ROOT --scope SCOPE --allowlist FILES --base BASE
+
+BASE is the full lowercase object ID of the reviewed current HEAD commit.
+The checker verifies every staged file in scope against its approved bytes
+and mode, checks both working and staged content, rejects changes elsewhere
+and runs the cached Git whitespace check. Recheck after any change. Obtain
+independent review before committing.
+
+  python -B release/audit.py outgoing ROOT --scope SCOPE --allowlist FILES --base DESTINATION --review-base COMMON --commits COMMITS
+
+DESTINATION is the already verified destination branch tip. COMMON is the
+reviewed merge base with the target branch. Both must be ancestors of HEAD.
+For a new branch use its reviewed starting commit as DESTINATION. Confirm
+remote freshness separately. This audit never contacts the remote.
+
+COMMITS is a list of exactly the full lowercase commit object IDs approved
+by an independent reviewer, one per line. Include the union of commits
+reachable from HEAD beyond each base, including merged side branches.
+Inspect messages, identities, headers, signatures, changes relative to
+every parent, deleted files, modes and intermediate bytes. The checker
+recomputes each raw commit ID and checks each changed path and blob against
+every parent. A clean final tree cannot hide a disallowed earlier version.
+
+If reviewed intermediate blobs differ from the final inventory, add
+--history PREVIOUS. PREVIOUS uses the same three columns and may list
+several distinct versions of a path. Supply exactly the approved earlier
+versions introduced in the checked ranges, including files later deleted.
+Do not approve confidential content to bypass a rejection. Isolate unsafe
+history and follow the approved incident and remediation process.
+
+Confirm the reported tip, reviewed branch, exact destination ref and remote
+state again before any separate release action. This checker does not verify
+repository permissions, CI behaviour or push results. Limit publication to
+the inspected commit and branch. Keep review records local.
+
+Run python -B release/test_audit.py to exercise the checks in temporary
+fictional repositories, including interrupted history and merge cases.

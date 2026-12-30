@@ -1,0 +1,73 @@
+Portable engine checks
+
+The normal command in OPERATING.txt and the build_atlas entry point work
+with file-only sources. The following extensions are for callers that need
+extra controls. Use the same reviewed external configuration as the build.
+
+Run the following checks from the engine directory.
+
+  Rscript --vanilla tests/test-portable-evidence.R
+  python tests/check_portable_sql.py
+
+The first requires jsonlite, digest and zip. The second requires Python 3,
+R and DBI. Set RSCRIPT to the executable if it is outside the search path.
+These checks use fictional records, a DBI test double and in-memory SQLite.
+They require no connection settings or network access.
+
+Read-only probes
+
+The database build already uses one read-only repeatable-read transaction.
+Required row counts and optional field counts use bounded queries within
+that transaction. A probe restores the parent settings and rolls back its
+own savepoint, including on success. A failed optional count stays unknown.
+An error creating, restoring or releasing the savepoint stops the build.
+Pass in_snapshot=TRUE to the profiling helpers only within an existing
+read-only PostgreSQL transaction. No connection is stored globally.
+
+Review and holds
+
+For applications using atlas_execute_stages, supply a review callback to
+request confirmation after readiness. Collection requires both a literal
+TRUE ready field and a literal TRUE from the callback. A preflight-only
+request always stops before confirmation. A collector that reports
+release_held=TRUE must withhold publication itself. The lifecycle records
+the hold separately and leaves website and packaging held. Keep operational
+logs and support receipts in the private run directory outside the site.
+
+Private missing-value comparison
+
+For a reviewed registry, build_atlas also accepts an optional argument
+registry_review with two named entries. Pass it in the local R session.
+
+  rules     A list of field-specific review records
+  receive   A function accepting one private diagnostics data frame
+
+Each rule supplies table_name, source_column, reviewed=TRUE, tokens,
+checksum and query_limit. Use the exact field and a unique character vector
+of one to 32 nonblank comparison tokens of up to 128 characters each. Use
+the lower-case SHA-256 digest of the reviewed evidence and a query limit
+of one to 15 seconds. The caller must verify the evidence and its origin.
+These checks validate structure and exact field identity only.
+
+The second calculation treats exact token matches as missing. It runs only
+when the primary denominator can be established. It rejects a changed
+denominator. The callback receives diagnostics for the selected fields only.
+These diagnostics may contain unscreened counts. Never print, attach or
+save them to the site, a source repository, shared logs or build artifacts.
+The callback must keep them inside the approved environment. Ordinary
+builds run no second calculation. Published counts and release checks
+always use the original fields and recording rules.
+
+Relationships
+
+Only reviewed same-database pairs with matching schema, database name,
+source and key type can be measured. A private support receipt records
+side-specific fractions and repeat counts for publishable pairs. Small
+cells suppress both directions and the multiplicity label. No metric
+establishes clinical timing or permission for an event join.
+
+Assembly
+
+Use the original matching engine snapshot with an older deployment
+profile. The assembly checks validate exact byte ranges. New generic
+source revisions require their own matching layout before restoration.

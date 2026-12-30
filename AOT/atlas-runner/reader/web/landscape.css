@@ -1,0 +1,43 @@
+/* Only recognised, completed states carry a positive colour. */
+html{scroll-padding-top:min(5rem,80px)}
+@media(min-width:761px){.compare-card>details>summary:focus{display:list-item}}
+.tag.neutral,.year.unknown{background:#edf1f3;color:#425667}
+.atlas-catalogue .toolbar label{min-width:0}
+.atlas-catalogue .toolbar label:nth-child(2){flex:0 1 17rem}
+.atlas-catalogue summary{padding-block:.65rem}
+.domain-list>details>details{border-top:1px solid var(--line);margin:.35rem 0}
+.catalogue-row .small{margin-block:.45rem}
+.catalogue-row b{color:var(--ink)}
+#catalogue-status,#calendar-status{font-weight:600;margin-block:.6rem}
+#calendar table{border-collapse:separate;border-spacing:0;background:white}
+#calendar thead th:not(:first-child){text-align:center}
+#calendar tbody th[scope=row]{top:auto;z-index:1;min-width:12rem;border-right:1px solid var(--line)}
+#calendar td{vertical-align:middle}
+#calendar td:focus{outline:3px solid var(--accent);outline-offset:-4px}
+#calendar .stack-year{display:none}
+#calendar .year:before{content:'● '}
+#calendar .candidate:before{content:'◇ '}
+#calendar .label:before{content:'○ '}
+#calendar .unknown:before{content:'? '}
+#calendar .tag.confirmed:before{content:'✓ '}
+#calendar .tag.neutral:before{content:'– '}
+#calendar .tag.hold:before{content:'! '}
+@media(max-width:760px){
+ .atlas-catalogue .toolbar label:nth-child(2){flex:1 1 12rem}
+}
+@media(max-width:760px),(max-height:560px){
+ #calendar .scroll{max-height:none;overflow:visible}
+ #calendar table,#calendar tbody{display:block}
+ #calendar thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+ #calendar tbody tr{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,11rem),1fr))}
+ #calendar tbody th[scope=row]:first-child{position:static;grid-column:1/-1;min-width:0;max-width:none;background:#edf4f5;border:0}
+ #calendar td,#calendar th{padding:.32rem;line-height:1.28}
+ #calendar tbody th br{display:none}
+ #calendar tbody th a{margin-right:.45rem}
+ #calendar td{display:flex;align-items:center;gap:.25rem;min-width:0;justify-content:space-between}
+ #calendar .stack-year{display:inline;font-weight:650;flex:none}
+ #calendar .year,#calendar .tag{white-space:normal;padding:.18rem .3rem}
+}
+@media(forced-colors:active){#calendar td:focus{outline-color:Highlight}}
+
+.next-review{border-top:1px solid #aacfc7;margin-top:.7rem;padding-top:.7rem}.next-review p{color:#183e4c;margin:.2rem 0}.next-review b{color:#095953}

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DALY-CARE · Explore</title><link rel="icon" href="favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="atlas-shell.css"></head>
+<body>
+<a class="skip" href="#evidence" id="skip-evidence">Skip to evidence</a>
+<header><div class="shell"><p class="eyebrow">DALY-CARE ATLAS</p><h1 id="route-title">Explore sources and clinical evidence</h1></div></header>
+<nav aria-label="Atlas navigation"><div class="shell"><a href="DALYCARE_atlas.html">Home</a>
+ <details id="atlas-menu" open><summary>Browse</summary><div>
+  <a href="DALYCARE_clinical.html#overview/overview-summary">Clinical explorer</a>
+  <a href="DALYCARE_outputs.html">Data tables</a>
+  <a href="DALYCARE_clinical.html#clinical/clinical-vitals">Vitals</a>
+  <a href="DALYCARE_clinical.html#registries/reg-overview">Registries</a>
+  <a href="DALYCARE_clinical.html#laboratory/lab-npu">Laboratory</a>
+ </div></details>
+</div></nav>
+<main class="shell" id="evidence" tabindex="-1">
+ <p id="fixture-notice"></p>
+ <a id="field-return-link" hidden>Back to previous selection</a>
+ <details id="field-search-tools" open><summary>Search fields &amp; NPU</summary>
+  <form id="field-search" role="search" autocomplete="off">
+   <label for="search-query">Search source fields, reviewed names or NPU codes</label>
+   <input id="search-query" type="search" aria-describedby="search-hint" spellcheck="false">
+   <button id="field-search-button" type="button">Search fields</button><button id="reference-search" type="button">Search NPU reference</button>
+  </form>
+  <p id="search-hint">Enter opens an exact NPU code. Other text searches all sources. Use source.field for an exact match or Search NPU reference for test names.</p>
+  <section id="search-results" aria-label="Field search results" tabindex="-1"></section>
+ </details>
+ <p id="load-state" role="status" aria-live="polite">Loading field directory…</p>
+ <section id="task-content" aria-label="Clinical task controls" tabindex="-1"></section>
+ <section id="detail-content" aria-label="Primary clinical answer" tabindex="-1"></section>
+ <section id="route-content" aria-label="Selected topic" tabindex="-1"></section>
+ <footer><span id="run-identity"></span><a href="public-manifest.json">Build manifest</a> · <a href="THIRD_PARTY_NOTICES.txt">Terminology attribution</a> · <a href="OPERATING.txt">Operating instructions</a></footer>
+</main>
+<script src="DALYCARE_directory.js"></script><script src="DALYCARE_search.js"></script><script src="atlas-reader.js"></script><script src="atlas-shell.js"></script></body></html>

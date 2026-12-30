@@ -1,0 +1,28 @@
+Portable synthetic validation
+
+From the engine directory run
+
+  python -B tests/run_portable.py
+
+Use Python 3.10 or later with SQLite, Git, Rscript with DBI, digest, jsonlite
+and zip, and an installed Google Chrome. Set RSCRIPT and READER_TEST_CHROME
+to trusted executable paths if automatic lookup fails. Do not supply a
+deployment profile, credentials, data archive or existing reader.
+
+The workflow runs this command on Linux and Windows for pushes and pull
+requests. It also supports manual dispatch. The suite uses temporary Git
+repositories, fictional records, a DBI test double, in-memory SQLite and
+fresh offline Chrome profiles. It runs both R checks, the grouped SQL
+wrapper, all 15 reference exercises, reader tests, evaluation tests and
+release audits. The reference result tests the exercises only.
+
+Add unittest cases in test_*.py files in reader/tests, reader/evaluation,
+reader/release or tests. Missing required modules, empty runs, skips,
+expected failures and missing browser coverage fail the check. For failure
+details rerun the individual synthetic test locally. Keep actual review
+materials, screenshots and logs out of the workflow.
+
+To check failure propagation, first run the command in a clean disposable
+software copy. Change one expected integer in reader/evaluation/expected.json
+in that copy and rerun. The reference check must fail with a nonzero exit.
+Never commit the deliberate failure.

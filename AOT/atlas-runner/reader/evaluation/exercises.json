@@ -1,0 +1,77 @@
+[
+  {
+    "id": "S01",
+    "language": "SQLite",
+    "prompt": "For attendance, count nonblank records and distinct member keys. Exclude nulls and all spaces. Preserve case, leading spaces in nonblank keys, leading zeroes and integer precision."
+  },
+  {
+    "id": "S02",
+    "language": "SQLite",
+    "prompt": "Using the attendance eligibility and exact text keys from S01, count members with two or more records and the total records for those members."
+  },
+  {
+    "id": "S03",
+    "language": "SQLite",
+    "prompt": "Count supported visit records and distinct members via contact only. A code is supported only when every parent has the same nonblank key. Do not multiply repeated parent matches."
+  },
+  {
+    "id": "S04",
+    "language": "SQLite",
+    "prompt": "Return accepted visit events in event order. Use the same contact rule. Use a nonblank alternate key only when the code is absent. Reject conflicts and never rescue a nonblank invalid code."
+  },
+  {
+    "id": "S05",
+    "language": "SQLite",
+    "prompt": "For each member choose the nearest practice in days −14 through −1 before day zero. Break ties with the smaller event number. Return member and event ordered by member."
+  },
+  {
+    "id": "S06",
+    "language": "SQLite",
+    "prompt": "Give each member’s first game day after day zero through day 90 inclusive and no later than their end_day. Remove duplicate games and omit missing dates. Order by member."
+  },
+  {
+    "id": "S07",
+    "language": "SQLite",
+    "prompt": "Return eligible team labels in order. In this fictional policy both present and its complement must be either explicit zero or at least five. Do not output actual counts."
+  },
+  {
+    "id": "S08",
+    "language": "SQLite",
+    "prompt": "Return permitted event route labels in order. Require all four permission flags to be affirmative. A measured overlap alone grants no permission."
+  },
+  {
+    "id": "S09",
+    "language": "base R",
+    "prompt": "Trim scores. Count simple signed or unsigned decimal-point numbers including integers, comma decimals with digits on both sides, missing entries, then other entries. Allow a leading plus. Leave candidates unconverted."
+  },
+  {
+    "id": "S10",
+    "language": "base R",
+    "prompt": "Classify each vote list. Ignore missing or empty strings. With no remaining entries classify as missing. Any unknown token takes precedence over conflicting Y and N. Count valid single choices, missing, unknown, then conflicting."
+  },
+  {
+    "id": "S11",
+    "language": "base R",
+    "prompt": "Candidate year interpretations may be missing. Retain the single distinct nonmissing year only when all available interpretations agree. Output the retained years in input order."
+  },
+  {
+    "id": "S12",
+    "language": "base R",
+    "prompt": "Return band IDs with at least 20 eligible members, smallest cell at least five and both approval and completeness confirmed. Keep input order. This is a fictional policy."
+  },
+  {
+    "id": "S13",
+    "language": "base R",
+    "prompt": "A display uses a reference unit only where the stored unit has been verified and observed spelling equals the reference exactly. Return eligible IDs in input order."
+  },
+  {
+    "id": "S14",
+    "language": "base R",
+    "prompt": "Using the two team lists, return distinct shared members and percentage coverage of team A and then team B. Use distinct denominators on each side."
+  },
+  {
+    "id": "S15",
+    "language": "base R",
+    "prompt": "Restrict sessions to linked records with a present member key. Return record count, distinct members, members with at least two records, then missing-year records. Do not add distinct people across years."
+  }
+]
