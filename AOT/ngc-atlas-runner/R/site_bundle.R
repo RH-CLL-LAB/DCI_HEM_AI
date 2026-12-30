@@ -545,11 +545,15 @@ atlas_write_site_bundle <- function(site_dir,payload,tables,project_root='.',pro
   review_base <- atlas_confined_path(parent,'reviewer')
   if(!dir.exists(review_base) && !dir.create(review_base)) stop('Cannot create reviewer directory',call.=FALSE)
   review_dir <- atlas_confined_path(parent,file.path('reviewer',build_id))
-  if(file.exists(review_dir)) stop('Review build ID already exists',call.=FALSE)
-  review_stage <- tempfile('.review-stage-',tmpdir=parent)
-  if(!dir.create(review_stage)) stop('Cannot create reviewer staging directory',call.=FALSE)
-  on.exit(if(dir.exists(review_stage)) unlink(review_stage,recursive=TRUE),add=TRUE)
-  atlas_stage_review(metadata_document,review_stage)
+  reuse_review <- file.exists(review_dir)
+  if(reuse_review) {
+    atlas_reuse_review(metadata_document,stage,output,review_dir)
+  } else {
+    review_stage <- tempfile('.review-stage-',tmpdir=parent)
+    if(!dir.create(review_stage)) stop('Cannot create reviewer staging directory',call.=FALSE)
+    on.exit(if(dir.exists(review_stage)) unlink(review_stage,recursive=TRUE),add=TRUE)
+    atlas_stage_review(metadata_document,review_stage)
+  }
   files <- list.files(stage,recursive=TRUE,full.names=FALSE)
   if(any(file.info(file.path(stage,files))$size==0)) stop('Empty site asset',call.=FALSE)
   stage_assets <- as.list(setNames(file.path(stage,files),paste0('site_',seq_along(files))))
@@ -580,8 +584,10 @@ atlas_write_site_bundle <- function(site_dir,payload,tables,project_root='.',pro
     }
     if(!file.rename(stage,output)) stop('Site publication failed',call.=FALSE)
     published_site <- TRUE
-    if(!file.rename(review_stage,review_dir)) stop('Review publication failed',call.=FALSE)
-    published_review <- TRUE
+    if(!reuse_review) {
+      if(!file.rename(review_stage,review_dir)) stop('Review publication failed',call.=FALSE)
+      published_review <- TRUE
+    }
     if(!file.rename(manifest_stage,manifest)) stop('Manifest publication failed',call.=FALSE)
   },error=function(e) {
     if(published_review) unlink(review_dir,recursive=TRUE)

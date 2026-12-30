@@ -166,6 +166,16 @@ atlas_read_review <- function(x,dir) {
   read <- function(name) jsonlite::fromJSON(file.path(dir,name),simplifyVector=FALSE)
   atlas_verify_pack(x,read("questions.json"),read("answer-key.json"))
 }
+# A seeded repeat can regenerate the same public build. Preserve its opaque
+# review IDs only if the previous site and its separate review still verify.
+atlas_reuse_review <- function(x,stage,output,review_dir) {
+  manifest <- function(root) file.path(root,"public-manifest.json")
+  if(!dir.exists(review_dir) || !file.exists(manifest(output)) ||
+     !identical(atlas_public_hash(manifest(output)),atlas_public_hash(manifest(stage))))
+    stop("Review build ID already exists for a different site",call.=FALSE)
+  atlas_validate_public_site(output)
+  atlas_read_review(x,review_dir)
+}
 atlas_stage_review <- function(x,dir) {
   pack <- atlas_review_pack(x)
   for(tag in c("questions","key")) {
