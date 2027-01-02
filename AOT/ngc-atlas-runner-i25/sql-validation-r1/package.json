@@ -1,0 +1,13 @@
+{
+  "name": "i25-synthetic-sql-validation",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node validate.mjs && node validate-codes.mjs && node validate-measurement.mjs",
+    "test:reference": "node validate-reference.mjs"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "0.6.4"
+  }
+}

@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>I25 evidence pilot · DALY-CARE Atlas</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#142e38;background:#f5f6f2;font:16px/1.53 system-ui,sans-serif}
+header{background:#102f3b;color:white}header>div,nav,main,footer{max-width:1120px;padding:0 28px;margin:auto}
+header>div{padding-block:27px 38px}.brand,.eyebrow,th{font-size:.77rem;letter-spacing:.085em;text-transform:uppercase;font-weight:700}
+.brand{display:flex;justify-content:space-between;align-items:center;color:#ace4db;border-bottom:1px solid #48616a;padding-bottom:19px}
+.brand b{color:#182d35;background:#ffdd91;padding:5px 10px;border-radius:4px}h1,h2{font-family:Georgia,serif;font-weight:400;line-height:1.13}
+h1{font-size:clamp(2.4rem,5vw,4rem);margin:29px 0 10px}h2{font-size:clamp(1.7rem,3vw,2.4rem);margin:5px 0 16px}
+p{max-width:75ch;margin:0 0 18px}header p{margin:0;color:#d0e6ea;font-size:1.06rem}
+nav{display:flex;gap:25px;overflow:auto;white-space:nowrap;border-bottom:1px solid #ccd8d4}nav a{padding:16px 0;text-decoration:none}
+a,.eyebrow,summary{color:#006258}a,summary{font-weight:650;text-underline-offset:3px}a:hover{text-decoration:underline}
+section{padding:38px 0 10px}section+section{border-top:1px solid #cedbd5;margin-top:26px}
+.eyebrow{display:block;margin:0 0 10px}.panel{background:white;border:1px solid #d5e0dc;border-radius:9px;padding:19px;margin:17px 0}
+.lookup{display:flex;align-items:end;gap:12px;flex-wrap:wrap;margin-bottom:19px}
+label{font-weight:650;display:block;font-size:.88rem}input,button,select{font:inherit;padding:10px 16px;border-radius:5px;border:1px solid #73898d;background:white;color:#142e38}
+input{display:block;max-width:100%;margin-top:5px}button{cursor:pointer;background:#00675d;border-color:#00675d;color:white}button.alt{background:white;color:#006258}
+button:hover{background:#163844;color:white}button:focus-visible,input:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #d47719;outline-offset:3px}
+#result{border-left:4px solid #08786d;padding:15px 19px;background:#e6f4f0;margin:10px 0}#result strong{font:1.6rem Georgia,serif;display:block;margin-bottom:5px}
+.scroll{overflow:auto;background:white;border-radius:7px;border:1px solid #d1ded9;margin:14px 0}
+table{width:100%;border-collapse:collapse;white-space:nowrap;font-variant-numeric:tabular-nums}th,td{text-align:left;padding:12px 14px}th{background:#e5ece9;color:#344f58}
+td{font-size:.93rem;border-top:1px solid #e4ebe8}tr:hover td{background:#f1f8f6}tr[data-match] td{background:#d6f1e9;font-weight:650}
+summary{cursor:pointer;padding:9px 0}small,footer,code{font-size:.84rem;color:#48616b}code{display:block;overflow-wrap:anywhere}
+li{padding-bottom:10px}.links{display:flex;gap:1.25rem;flex-wrap:wrap;margin:15px 0}footer{padding-block:25px 48px;overflow-wrap:anywhere}
+.panel{overflow-wrap:anywhere}
+@media(max-width:580px){main,header>div,nav,footer{padding-inline:16px}.panel{padding:12px}.brand{gap:15px}.lookup label{width:100%}input{width:100%}nav{gap:16px}}
+</style></head>
+<body><header><div><div class="brand"><span>DALY-CARE &nbsp; / &nbsp; Atlas I25</span><b>Fictional data only</b></div>
+<h1>What does this code mean?</h1><p>Look up an exact definition, compare record and person counts, then see how repeated measurements affect the median.</p></div></header>
+<nav aria-label="Evidence"><a href="#lookup">01 &nbsp; Definitions</a><a href="#counts">02 &nbsp; Code counts</a><a href="#values">03 &nbsp; Quartiles</a><a href="#files">04 &nbsp; Evidence files</a></nav>
+<main><section id="lookup"><span class="eyebrow">01 &nbsp; / &nbsp; FICT-LAB &nbsp; · &nbsp; analysiscode</span><h2>Look up a definition</h2>
+<p>This source has no observation evidence. The reference gives each code a meaning for a particular specimen, edition and date. Leading zeroes matter.</p>
+<div class="panel"><div class="lookup"><label>Exact F-LAB code<input id="token" autocomplete="off" spellcheck="false" value="F01234"></label>
+<button id="go">Look up</button><button class="alt" data-code="F1234">Try F1234</button><button class="alt" data-code="F01234">Try F01234</button></div>
+<div id="result" role="status" aria-live="polite"></div><small>F-LAB &nbsp; · &nbsp; Edition E1 &nbsp; · &nbsp; 1 June 2024 &nbsp; · &nbsp; REF-A</small></div>
+<details><summary>Browse screened definitions</summary><div id="defs">{{DEFINITIONS}}</div></details>
+<details><summary>Inspect field discovery</summary><p>Candidate names come from fictional schemas. An unassessed field has no permission to collect values.</p>{{DISCOVERY}}</details></section>
+<section id="counts"><span class="eyebrow">02 &nbsp; / &nbsp; FICT-COUNTS &nbsp; · &nbsp; analysiscode &nbsp; · &nbsp; 2024</span><h2>Which code is more frequent?</h2>
+<p>F02000 appears in more records. F03000 reaches more people. Some people have both codes, so adding the person counts would count them twice.</p>{{INVENTORY}}
+<details><summary>Check recognition and local grouping</summary><p>Both distinct codes have reference definitions. One has an approved local group and accounts for 600 of 1,000 records. The distinct denominator counts well-formed codes. The record denominator includes every record. Reference recognition alone does not establish a local grouping.</p>{{COVERAGE}}
+<h3>How many people had either code?</h3><p>FICT-PAIR includes F02000 and F03000. Counting each person once across the pair gives 300. Adding the two counts would give 350 because 50 people had both codes.</p>{{UNION}}</details></section>
+<section id="values"><span class="eyebrow">03 &nbsp; / &nbsp; FICT-SOURCE &nbsp; · &nbsp; result &nbsp; · &nbsp; FICT-S</span>
+<h2>How much do repeat readings matter?</h2><p>Giving each person one median puts the overall median in B2. Counting each reading puts it in B3 because people with more readings carry more weight.</p>
+<p>Both views use only valid, uncensored readings. The person view counts people with at least one such reading in the period. The reading view counts every such reading. Each overall result uses both years together, so people who appear in both years count once in the overall person view.</p>
+<div class="panel"><b>B2</b> &nbsp; 0 to below 20 &nbsp; &nbsp; <b>B3</b> &nbsp; 20 to below 50 &nbsp; &nbsp; <small>in fictional units FICT-U</small></div>
+<p><strong>Nearest-rank estimates.</strong> Q1, the median and Q3 show bands at the 25th, 50th and 75th percentiles. The bounds apply only to nearest-rank Q3 minus nearest-rank Q1. They do not bound the interpolated type 7 IQR. Interpolated quartiles may also fall outside these bands.</p>
+{{ESTIMATES}}
+<details><summary>View bands and calculation method</summary><p>Convert compatible units before computing each person's median within the period. Multiply the denominator by 0.25, 0.50 or 0.75 and round up to a whole rank. Find the first band whose cumulative count reaches that rank. Each band includes its lower edge and excludes its upper edge. An open end has no finite bound.</p>{{BANDS}}</details></section>
+<section id="files"><span class="eyebrow">04 &nbsp; / &nbsp; Build provenance</span><h2>Check the evidence</h2><p>Each CSV belongs to this fictional build. Keep the table, exact selectors, run, build and SHA-256 digest together when citing a result.</p>
+<div class="links"><a href="catalog.json">Catalogue JSON</a><a href="manifest.json">File manifest</a></div>
+<div class="panel"><b>Run</b> &nbsp; {{RUN}}<br><b>Build</b> &nbsp; {{BUILD}}</div><ul>{{FILES}}</ul></section></main>
+<footer>Local software validation only. No clinical use, transfer or release. All names, observations and code definitions in this pilot are fictional.</footer>
+<script>
+const input=document.querySelector('#token'),result=document.querySelector('#result');
+function lookup(){
+ const token=input.value.trim(),rows=[...document.querySelectorAll('#defs tbody tr')];
+ const hits=rows.filter(row=>row.cells[0].textContent===token);
+ rows.forEach(row=>row.toggleAttribute('data-match',hits.length===1&&row===hits[0]));
+ result.replaceChildren();
+ const title=document.createElement('strong');result.append(title);
+ if(hits.length!==1){title.textContent='No confirmed definition';result.append('Check the entire identifier, including leading zeroes. Observation evidence was not collected.');return;}
+ const cells=hits[0].cells;title.textContent=cells[0].textContent+' · '+cells[1].textContent;
+ result.append('Specimen '+cells[2].textContent+' · Definition confirmed · Observations not collected');
+}
+document.querySelector('#go').onclick=lookup;
+document.querySelectorAll('[data-code]').forEach(b=>b.onclick=()=>{input.value=b.dataset.code;lookup()});
+input.addEventListener('keydown',e=>{if(e.key==='Enter')lookup()});lookup();
+</script></body></html>
