@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Codes &amp; distributions · DALY-CARE Atlas</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="i25-evidence.css">
+  <script defer src="DALYCARE_entry.js"></script>
+  <script defer src="DALYCARE_directory.js"></script>
+  <script defer src="atlas-reader.js"></script>
+  <script defer src="i25-evidence.js"></script>
+</head>
+<body>
+  <a class="skip" href="#controls">Skip to search</a>
+  <header>
+    <div class="wrap"><a id="home" href="DALYCARE_atlas.html">← Atlas home</a>
+      <span>DALY-CARE &nbsp; / &nbsp; I25</span></div>
+  </header>
+  <main class="wrap">
+    <strong id="fixture" hidden>Fictional data · interface rehearsal</strong>
+    <h1>Codes &amp; distributions</h1>
+    <p id="outcome"></p>
+    <nav id="modes" aria-label="Choose evidence" hidden>
+      <button type="button" id="registry">Registry fields</button>
+      <button type="button" id="lab">NPU definitions</button>
+      <button type="button" id="vitals">Vital measurements</button>
+    </nav>
+    <section id="controls" tabindex="-1" aria-label="Search">
+      <div id="intro"></div>
+      <form id="filters" hidden>
+        <label id="term"><span id="label">Find a field</span>
+          <input type="search" id="query" maxlength="96" autocomplete="off" spellcheck="false">
+        </label>
+        <label id="type">Show<select id="kind"></select></label>
+        <label id="scope">Registry<select id="source"></select></label>
+        <button id="submit" type="submit">Search</button>
+      </form>
+    </section>
+    <p id="progress" role="status" aria-live="polite">Checking the local Atlas. If this message stays here, reopen the full extracted site with JavaScript enabled.</p>
+    <div id="results"></div>
+    <div id="pages"></div>
+    <footer id="identity"></footer>
+  </main>
+</body>
+</html>

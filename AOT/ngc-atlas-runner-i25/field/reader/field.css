@@ -1,0 +1,24 @@
+/* The source drawer spans the full row when open, including at browser zoom. */
+.i25-check{display:grid;grid-template-columns:1fr .83fr 1.15fr;align-items:center;gap:.8rem 1.2rem;padding:.9rem 1.1rem;background:#edf5f2;border:1px solid #b5d5cc;border-radius:.65rem;margin:1.05rem 0}
+.i25-check>*{min-width:0}
+.i25-check p{font-size:.875rem;line-height:1.45;color:#334f54;margin:.2rem 0 0}
+#workspace .i25-check .ws-kicker{display:block}
+.i25-check .i25-incomplete{color:#81410b;font-weight:650}
+.i25-check summary,.i25-check a,.i25-check label{color:#005d56;font-weight:650}
+.i25-check summary{cursor:pointer;padding:.55rem 0}
+.i25-check summary span{display:inline-block;margin-left:.5rem;padding:.15rem .5rem;background:white;border-radius:.4rem;font-size:.84rem}
+.i25-check .i25-warn{background:#ffedc5;color:#714009}
+.i25-check a{display:inline-block;padding:.18rem 0;text-underline-offset:.2em}
+.i25-check details[open]{grid-column:1/-1;order:3;border-top:1px solid #bad5ce}
+.i25-check details[open]+div{grid-column:2/-1}
+.i25-check label{display:block;margin:.75rem 0}
+.i25-check select{font:inherit;background:#fff;color:inherit;padding:.45rem;border:1px solid #7d9e96;border-radius:.3rem;max-width:100%}
+.i25-check ul{list-style:none;padding:0;margin:0;font-size:.91rem}
+.i25-check li{display:grid;grid-template-columns:1.15fr .85fr 1.4fr;align-items:center;gap:.3rem 1rem;padding:.5rem 0;border-top:1px solid #bfd9d1}
+.i25-check li span:last-child{display:flex;flex-wrap:wrap;gap:.35rem 1rem}
+@media(max-width:60rem){
+ .i25-check,.i25-check li{grid-template-columns:1fr}
+ .i25-check details[open],.i25-check details[open]+div{grid-column:auto;order:initial}
+ .i25-check summary,.i25-check a{padding:.5rem 0}
+ .i25-check{gap:.25rem;padding:.8rem}
+}

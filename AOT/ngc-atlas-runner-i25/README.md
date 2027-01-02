@@ -1,6 +1,11 @@
-# DALY-CARE Atlas I25 R1
+# DALY-CARE Atlas I25
 
-**Source for offline testing. Live collection is disabled.** The adjacent I24 project remains separate. This folder contains the I25 changes, test fixtures and tooling. It contains no collected run, review response, reference bundle, credentials or deployment approval.
+**For a fresh run inside DALY-CARE use the [field package](field/README.md).**
+Build the source ZIP on the development workstation. Run the preflight and collection scripts from its extracted root in RStudio. The field package has a separate session check, fresh collection path, integrated researcher view and local diagnostics.
+
+## R1 offline rehearsal
+
+The R1 rehearsal below is for offline testing. Live collection is disabled in this rehearsal. The adjacent I24 project remains separate. This folder contains the I25 changes, test fixtures and tooling. It contains no collected run, review response, expanded reference bundle, credentials or deployment approval.
 
 The 73-source entry point stops before a real connection or preflight probe. The new collectors accept only the fixed fictional inputs. Changing an environment setting cannot turn them into a live collector. A live adapter would require approved source identities, event clocks, complete rosters, unit contracts, terminology rights, disclosure rules and review of earlier releases.
 

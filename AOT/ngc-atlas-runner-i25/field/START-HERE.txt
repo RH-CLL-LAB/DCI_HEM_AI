@@ -1,0 +1,76 @@
+DALY-CARE Atlas I25 | Field build 1 | Internal evaluation
+
+Use only inside the authorised DALY-CARE environment. Check the ZIP SHA-256
+against the separately provided digest before extraction. Extract the entire
+ZIP into a new writable folder with a short path. Keep prior runs separate.
+No internet, Python, Node or installation step is needed inside DALY-CARE.
+
+Start a clean RStudio session. Set the working directory to the extracted
+folder containing this file. Use the existing authorised local access bridge,
+packages in DESCRIPTION and required database drivers. Keep credentials,
+approvals and policy files outside this folder. See docs/NGC-runner-operations.txt
+and docs/registry-summary-v2-contract.txt. This entry point supersedes earlier
+I24 launch instructions. Remove stale synthetic, preflight-only and empty-run
+settings. Leave DALYCARE_CARTOGRAPHY_PATH unset and keep prior HTML files out.
+Example approval files are intentionally omitted. Confirm the selected map and output
+location before starting. The default map includes 73 entries and helpers.
+
+First check access and configuration. This can probe the authorised database.
+
+  source("RUN_I25_PREFLIGHT.R", encoding="UTF-8")
+
+Read the clinical readiness CSV inside DALY-CARE. Resolve required access and
+configuration issues. Review unresolved keys, dates and units with local owners.
+No site is created by preflight. Preflight completion alone does not establish
+that all resources are accessible or that their use is approved.
+
+Collect fresh data and build the Atlas.
+
+  source("RUN_DALYCARE_ATLAS_73_SOURCE.R", encoding="UTF-8")
+
+A fresh run gets its own folder under atlas_runs or DALYCARE_ATLAS_OUTPUT_ROOT.
+Keep report mode for a first evaluation. Missing or partial sources can produce
+a partial site. Do not equate opening an HTML file with full source coverage.
+The standard 73-entry map includes 63 summary profiles, eight schema-only
+resources and two skips. Partial coverage is expected even with healthy access.
+Check the console and result before using the site.
+
+  dalycare_i25_feedback
+  stopifnot(identical(dalycare_atlas_failed, FALSE),
+            isTRUE(dalycare_atlas_result$i25_verified))
+  browseURL(dalycare_atlas_result$html)
+
+The entry validates the site, ZIP and matching I25 metadata 2.1.0. Open
+site/DALYCARE_atlas.html in a local browser. Use the source drawer and
+Check codes & distributions. Review logs/I25-local-review.txt for the next steps.
+A partial result can be useful for troubleshooting. Check each source and the
+coverage, denominator and unit of each result before drawing conclusions.
+
+This internal evaluation uses screened Atlas evidence. It does not activate
+experimental event-level code counts, person medians, annual distributions,
+automatic conversion, the expanded reference edition or optional MCL endpoint
+count queries. Missing evidence cannot be inferred. No permission for disclosure,
+linkage, clinical use, model training or release follows from a verified build.
+Keep the whole run, site.zip, screenshots, settings, diagnostics and reviewer
+folder inside DALY-CARE. There is no automatic upload. The short fixed-category
+summary in dalycare_i25_feedback is for local review. Only if local rules allow,
+describe the software status and interface problem using a fictional example.
+
+Recovery
+
+If startup fails, check the working directory, digest package, extraction and
+session settings. Restore from the verified ZIP. If a run fails, inspect
+dalycare_atlas_last_error$diagnostics locally, the adjacent atlas_recovery.txt
+and the phase statuses. Never use an old result as evidence of success. Keep
+the previous verified run. Repair source or policy issues before recollecting.
+If the collection is intact and only publication needs repair, keep a complete
+copy of the run and use the offline command from the extracted runner folder
+with the same approved policies in a fresh terminal session.
+
+  Rscript scripts/rebuild_atlas_from_outputs.R "/path/to/run" "."
+
+Verify the new build before opening it. A rebuild reuses evidence from the
+original run. It cannot collect new data or fill missing source coverage.
+
+  source("scripts/verify_metadata.R", encoding="UTF-8")
+  verify_atlas_metadata("/path/to/run/site")

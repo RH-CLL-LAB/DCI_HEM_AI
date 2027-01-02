@@ -1,0 +1,442 @@
+{
+  "DESCRIPTION": [
+    "base",
+    "e016dcb3d08e2c969671e9c2850d2c91403391e8387d2e6e5c928b7f09b18749"
+  ],
+  "LICENSE": [
+    "r1",
+    "eea14f2a109300fb6b501bb98a4afbb67c4a65ee2475a3726948bb640fdfc8f5"
+  ],
+  "R/action_items.R": [
+    "base",
+    "d856f3d10d064fe69931321a2586672242dcaba57c762d5fadc6b28474f4c394"
+  ],
+  "R/clinical_readiness.R": [
+    "r1",
+    "31588e52406c895b96a86a312a567f9d846ce2d4eaa46f93569b5d9e466ae9a3"
+  ],
+  "R/clinical_source_membership.R": [
+    "base",
+    "ff71a8e6b3ac26e08ea6e82af4c958bedfd788e00f6b8c37c9b4bad60c520876"
+  ],
+  "R/code_panels.R": [
+    "base",
+    "992e1ccc9f72e6227716b0c247b7840e768048cb0f7b91c9291faaa48d83fb31"
+  ],
+  "R/coverage.R": [
+    "base",
+    "7b7184d1e1b5b19115db99b38bc37c01a5489cacfa82014d80b8d8fa3acc5180"
+  ],
+  "R/dalycare_preflight.R": [
+    "base",
+    "afe6481ee1cd9bea9002e37523f66490895cf65e1ae8b8923110807cec0a5272"
+  ],
+  "R/db_profile.R": [
+    "r1",
+    "c673e4cffefa6c0c3f92ecee625f89d1e9e010742e9a798aca0b885252c82d04"
+  ],
+  "R/html.R": [
+    "base",
+    "bc0c6fd517d1cbd56359c975129e95f86d2365b04e8d423ea8085432da0c12ff"
+  ],
+  "R/i25_terminology.R": [
+    "r1",
+    "2fd35ea6420be8c84b225b98851a70876ad067529509ad136eb8325afc1266c5"
+  ],
+  "R/ki67_discovery.R": [
+    "base",
+    "17e87c8328cb4787b2d0a63518afd29640bf284e302e375e01c286d052ca5ced"
+  ],
+  "R/ki67_production_finder.R": [
+    "base",
+    "7c17172764fed49128ea00d88c18b6b9bb34efca8644d88def9899c350787ac8"
+  ],
+  "R/loader.R": [
+    "base",
+    "aac7724c3d7197c728f36d501352312adc7e0f609c0219dc583fca00b69501c4"
+  ],
+  "R/mcl_triangle_counts.R": [
+    "base",
+    "55942fd40434fc087e53ec970ade48f0d44ee713245e667b9dd8fe7e7021f6b2"
+  ],
+  "R/mcl_triangle_feasibility.R": [
+    "base",
+    "9fc0357ffa511acf3e8018b932cb3c839d44175c2ebbf212fd4a9e0e011cf8f3"
+  ],
+  "R/metadata_export.R": [
+    "r1",
+    "b947fbf71455ed8a500eb9a18d9ab8ec44fe0b869d0ea85793f05d9525d9da36"
+  ],
+  "R/metadata_page.R": [
+    "r1",
+    "c1930cc8c3e91a0f65cd1983767c86e42b536842404540ded47296f0e17525d4"
+  ],
+  "R/metadata_privacy.R": [
+    "base",
+    "c8e0a55a82e8a27df578e6d77ffd4466ae332debccbbdd15b112368e64c5266d"
+  ],
+  "R/metadata_registry.R": [
+    "r1",
+    "30edc80f50847fd425e93a5da448b93bcd41f5df99347f7560497c449eaf7070"
+  ],
+  "R/metadata_review.R": [
+    "r1",
+    "5185ddb62d55e9b5af5fd45c69ed1e3fe875d7bf29b77fb754078c978a7d3c92"
+  ],
+  "R/metadata_schema.R": [
+    "r1",
+    "f224dadc63120bb9f44799078a311ca78670fcf810f25d128c5618ef81f72b7d"
+  ],
+  "R/npu_dictionary.R": [
+    "r1",
+    "6b97f136006d8eb5a72cd73cb0bd682dfe407e0cbddc6b5d4dd848b4cf9aa995"
+  ],
+  "R/output_evidence.R": [
+    "r1",
+    "5333be5e37eab9eb0179a0c4628689632381bb006d0d7beced117c0fc81050a6"
+  ],
+  "R/patobank_ki67_cartography.R": [
+    "r1",
+    "8002f102db59ce695ffdc64b393c7b6f565fce90887abce7b03cc0bb6a8fcc35"
+  ],
+  "R/product_layer.R": [
+    "base",
+    "023380e63b08ead6278bf316b6d834cdbbb03d8e49c8120aa4b16ad8748ea9a1"
+  ],
+  "R/profiler.R": [
+    "r1",
+    "c2d982aeb94d081fae57f1b3298aadefe640b8988deedea15a19e0a6d902148a"
+  ],
+  "R/public_privacy.R": [
+    "r1",
+    "a712e24269b782beadf3e1294bbd19ff58bc8ac152a58aefba6310a18445d182"
+  ],
+  "R/publication.R": [
+    "r1",
+    "7ddf7fda3a9514fa67171553e225e643106393d1fdb1252ac4267b7df93e1ad4"
+  ],
+  "R/registry_summaries.R": [
+    "r1",
+    "c944b3415589e5bd4c87b54ce8cb069b1899861c5a52a4433bdb48fbcf83a7fc"
+  ],
+  "R/registry_summary_privacy.R": [
+    "base",
+    "cff3ddf7a82597e5c8cea33de618fc135b9e04221007f4db7f923b25206e8d9b"
+  ],
+  "R/registry_v2.R": [
+    "base",
+    "7beee72d61eecaca82df6c4d70b3010bd2083db3bd4d15a17cf2db4d69164074"
+  ],
+  "R/registry_v2_producer.R": [
+    "base",
+    "96641ad2c49d3a3adbf4d536aca0b3c6e4eb508974a93ff29411fa0be4963b0a"
+  ],
+  "R/run_atlas.R": [
+    "r1",
+    "9d42f7c4b31b97f9d49e1b6322cd309a32ed96bcfb926367b219ea1d68c541ba"
+  ],
+  "R/semantic_dictionary.R": [
+    "r1",
+    "f3d83cbd0d14260c8faba434180d8d6da3e946e4ab98b4aa216067a20dc119aa"
+  ],
+  "R/site_bundle.R": [
+    "r1",
+    "b4fbc60511580a58ca4e6e37a82401bab8ad5e81a78334aeb04a969a554684d2"
+  ],
+  "R/situation_report.R": [
+    "base",
+    "bbeac2f58b885fcb1233ff6ed01f64edf7bd8fae6edbcb3d547f354d1242fa93"
+  ],
+  "R/source_map.R": [
+    "r1",
+    "91279f5ab9ceb97a905dd6c82d33a206754340aeaed3b6ad23db72e8e7d5e14a"
+  ],
+  "R/source_reconciliation.R": [
+    "base",
+    "f37c021ce6909504ef272017b208cf177c874d69f0b5f39e27810c7351052e86"
+  ],
+  "R/utils.R": [
+    "base",
+    "71859783a13efca548caa1ea0c5f886cb9928d92833578dfe3e469cb39e55e84"
+  ],
+  "config/canonical-dalycare-resources-64.tsv": [
+    "base",
+    "9c843c1d3dd0fbb5656dc00f05cc2d6e0558bc608d95cc8d30216eed5d93c1ad"
+  ],
+  "config/clinical-display-dictionary.csv": [
+    "base",
+    "abdf4fd4a26a56adfb9749ad06c53552a189166c93e9acba2a5ac0398516191c"
+  ],
+  "config/expected_dalycare_resources_64.tsv": [
+    "base",
+    "10ff47b6adfceb75ed86d3c13950391aa93fc22578d4414dd9c06ea3f2fede91"
+  ],
+  "config/isotype-vectors.tsv": [
+    "base",
+    "4d1aa5dff44ad0733480a650df9b33a718c111ff4ed279ff156dad735f70c064"
+  ],
+  "config/mcl_triangle_feasibility_concepts.tsv": [
+    "base",
+    "c0eaedffaef979c2476001017aa191e021abe1648354c704972962a5ece8c26f"
+  ],
+  "config/mcl_triangle_infection_endpoint_code_sets.tsv": [
+    "base",
+    "2ef183d1559eb84fab4c7a6ecad2dedff71793d42cd17fb5406ff508421e8115"
+  ],
+  "config/mcl_triangle_person_date_mapping.tsv": [
+    "base",
+    "a5bfe52139af874c86651c616c67eb366ba01f3cf6d98d4cd31b9ab929b169ee"
+  ],
+  "config/mcl_triangle_toxicity_source_mapping.tsv": [
+    "base",
+    "07e5edf293802719e8ad1244eca78c18046ffc10f6534e254dfe08505bea71ae"
+  ],
+  "config/mcl_triangle_treatment_code_mappings.tsv": [
+    "base",
+    "9a9654ef7fb32f296dd4f1d1a51ae6da20f35c21121830564bfee1c17a6844c1"
+  ],
+  "config/metadata-descriptor-definitions.json": [
+    "base",
+    "043775e0baf80dad0845d4b87c7534f08a77d060b90c3a758b85850058f24957"
+  ],
+  "config/mm-treatment-code-families.tsv": [
+    "base",
+    "8895ca284f1bf253a134ef6c924768f93dab2324ac64de686f63c4a29975c48f"
+  ],
+  "config/npu-consensus-dictionary.tsv": [
+    "base",
+    "7d8bdaaa9c7b4b213adc9b98d14b669b2755eab8a1bfecdd76957b6a75589102"
+  ],
+  "config/npu-detective-surfaces.tsv": [
+    "base",
+    "c63cf914999af5d00a7b3ac2799b0adcd438b2b47ed6ee9f6a16c3fc87cc8651"
+  ],
+  "config/npu-display-dictionary.csv": [
+    "base",
+    "1c1c2579c36c9da40dc9669851bf0c64dc0dcc92d72e97e530373875a4e24391"
+  ],
+  "config/public-measurement-policy.csv": [
+    "base",
+    "9ab7fe19e70fc2e8aec0727c799a232ccc28c7337b877ceab1dc1b082b67fe21"
+  ],
+  "config/registry-source-mappings.json": [
+    "base",
+    "fde24f2b6f4786419c90bac274297151ed3ba6489add7f78c34e6071f843deea"
+  ],
+  "config/registry-summary-policy-v2.json": [
+    "base",
+    "e7081b6a126f6c8935ec0b0f5e60a77689fb43fe542024a2be6de8fed6e5acfd"
+  ],
+  "config/source-map.dalycare64.production.tsv": [
+    "base",
+    "a1e38efe32fe23ac33865901d536ac31728647f9836ef7e3547ae636279f5b5b"
+  ],
+  "config/source-map.dalycare73.tsv": [
+    "base",
+    "62202c995d7d6ecc6193f76e072c387590f6f74dce774974940f76a1be275e47"
+  ],
+  "config/terminology/ifcc-npu-retrieved-2026-10-14/official.csv.gz": [
+    "base",
+    "53343ff2c503b74d16b67b79cb75cb1c99f7dd1ee081c296c5d245c194799c59"
+  ],
+  "config/terminology/ifcc-npu-retrieved-2026-10-14/reviewed-display-labels.csv": [
+    "base",
+    "239819c889b53c2234564ce5ed1261756abd42026cf0124e0ff7be66067184d6"
+  ],
+  "config/terminology/manifest.json": [
+    "base",
+    "95104848e1daaaf990e4e3e62160079cf956ea71e7d3188aaec7ed242d05f068"
+  ],
+  "docs/NGC-runner-operations.txt": [
+    "base",
+    "7235f3873acd14bd4720cca515d8416ac0490e71d4279cb173d668909fedae80"
+  ],
+  "docs/Research-workspace.md": [
+    "base",
+    "008eafab1dd51a4c693683f446015aac40380f1f2c042834d76bf85ad58cbd47"
+  ],
+  "docs/registry-summary-v2-contract.txt": [
+    "base",
+    "e9dd705db30fa7b27e8cbc1b161d27dda91f055c99d4488c2b5471ba3e0a9c4c"
+  ],
+  "inst/config/clinical-source-membership.json": [
+    "base",
+    "596371b885b406f7aa47deda17430cc028c39c975385c958ddae376e8b86d293"
+  ],
+  "inst/config/metadata-descriptor-definitions.json": [
+    "base",
+    "043775e0baf80dad0845d4b87c7534f08a77d060b90c3a758b85850058f24957"
+  ],
+  "inst/config/public-measurement-policy.csv": [
+    "base",
+    "9ab7fe19e70fc2e8aec0727c799a232ccc28c7337b877ceab1dc1b082b67fe21"
+  ],
+  "inst/config/public-output-registry.json": [
+    "base",
+    "ccbbfbd4400432329808aaa7ed18508224734aa838c179787d29db1c84925b43"
+  ],
+  "inst/config/registry-source-mappings.json": [
+    "base",
+    "fde24f2b6f4786419c90bac274297151ed3ba6489add7f78c34e6071f843deea"
+  ],
+  "inst/config/registry-summary-policy-v2.json": [
+    "base",
+    "e7081b6a126f6c8935ec0b0f5e60a77689fb43fe542024a2be6de8fed6e5acfd"
+  ],
+  "inst/config/registry-summary-policy.json": [
+    "base",
+    "cec5ef00c5ceb5e880085431ecaa1c6d0c96742c5a93f71d28e5469874a789be"
+  ],
+  "inst/config/source-map.dalycare73.tsv": [
+    "base",
+    "62202c995d7d6ecc6193f76e072c387590f6f74dce774974940f76a1be275e47"
+  ],
+  "inst/templates/DALYCARE_atlas.html": [
+    "r1",
+    "54909c8f573e04d665f16b86d43a7088eae64caa58df2e9c125bd1bea233bebb"
+  ],
+  "inst/templates/DALYCARE_entry.html": [
+    "base",
+    "54909c8f573e04d665f16b86d43a7088eae64caa58df2e9c125bd1bea233bebb"
+  ],
+  "inst/templates/DALYCARE_lazy.html": [
+    "base",
+    "bcc508d27a4a0b18ab586f8188b05cd3df602c76cbf8945f9cdcdf29c0b4592f"
+  ],
+  "inst/templates/DALYCARE_outputs.html": [
+    "base",
+    "cb38b10a63ca321e7047d23ad1f5ceafbbeb0ea2dfa3a6237276d688a6ba2d79"
+  ],
+  "inst/templates/OPERATING.txt": [
+    "base",
+    "3d67ebc55b591697f503e893cf62e6aadb8fdafe84341b908b92a4e63a958c46"
+  ],
+  "inst/templates/THIRD_PARTY_NOTICES.txt": [
+    "base",
+    "a69d722d4ddaca28da7dfcc30771f493aa57f3561d50e6fa184ca5fee1ed41c3"
+  ],
+  "inst/templates/atlas-entry.js": [
+    "base",
+    "9f25aff0320498a8e92c0151638e78828d0a1e67e9a3c155680681b9d238475a"
+  ],
+  "inst/templates/atlas-evidence.js": [
+    "r1",
+    "0c574bd10c614418fe7ee7c46029cc9c3987694a07c287f86697848f2bc11098"
+  ],
+  "inst/templates/atlas-outputs.js": [
+    "r1",
+    "7f8739a94429c4187797ea940dafdd923ee3fff61be63e9a4d335fc49661618b"
+  ],
+  "inst/templates/atlas-pages.css": [
+    "base",
+    "30113b7b677c230e90b48db9b5f579af1d46f8fdb89d056413058efe11a5c780"
+  ],
+  "inst/templates/atlas-reader.js": [
+    "r1",
+    "2d704ebccbbc0aa34e767b7e3190ed27d042a86e88b869ca11cf53169f78abdc"
+  ],
+  "inst/templates/atlas-route-ehr.js": [
+    "base",
+    "56bdbc8988e43b18e48647a512f116910bf08b9733d4aeeb9a45fe7be56bb208"
+  ],
+  "inst/templates/atlas-route-feasibility.js": [
+    "base",
+    "737b62acf9955820242ba987ffda69af1521b5d33b2267fdb25cb5f03f085e74"
+  ],
+  "inst/templates/atlas-route-infrastructure.js": [
+    "base",
+    "533abcfa743e21a81406e811bbdcbafe0a49c397b9201d64a73bd8126d99b2b0"
+  ],
+  "inst/templates/atlas-route-laboratory.js": [
+    "r1",
+    "16a0c1ab85db3cd91bec391c270c72d76d1790da7e3c71da97a34cad06a09eae"
+  ],
+  "inst/templates/atlas-route-registries.js": [
+    "base",
+    "e4109b375d6fdd8b48b406f98851e5220e1cf95f055108a53b272dfd4b40e5c8"
+  ],
+  "inst/templates/atlas-route-situation.js": [
+    "base",
+    "19a0fe3a34a310f4c02b09d6ed64f09a6ddb2e58f649b86dc883cb966a074c99"
+  ],
+  "inst/templates/atlas-route-sources.js": [
+    "base",
+    "c230e8279f10173ca3b7cc4364ac15a170cd76934725af41abeb404371e7c41b"
+  ],
+  "inst/templates/atlas-route-timeplace.js": [
+    "base",
+    "13137dec607ecf4bbb8de140db3234a16731188e1268935ad6e4b67ae82ae6e4"
+  ],
+  "inst/templates/atlas-route-treatment.js": [
+    "base",
+    "8c8d6a5bf49e42e812d96db55294e9178508cfa12c8956414fbf65c999369bad"
+  ],
+  "inst/templates/atlas-route-variables.js": [
+    "base",
+    "638f1d957db474b6fc065c1ea0ad9604d418d325fdd7610fb09515a9ec24b1e9"
+  ],
+  "inst/templates/atlas-route-vitals.js": [
+    "base",
+    "4f64b703248a9a563686b2ea2f24d1fdce4eaf7695c061330c43ee1cce70e3ac"
+  ],
+  "inst/templates/atlas-shell.css": [
+    "base",
+    "ade81d22a8409b7c54d4ffd3651a0fd67b96aaf0fd7f533236c2ea3b53847621"
+  ],
+  "inst/templates/atlas-shell.js": [
+    "r1",
+    "c120186c73bd05d0c851a070627b23407153e60e24f996a44b51379cb3809702"
+  ],
+  "inst/templates/atlas-topic.css": [
+    "base",
+    "b19c847500240fa807ee2c2a4f3f8e0d2e2d79820037884f362ef9413c0f7352"
+  ],
+  "inst/templates/atlas-topic.js": [
+    "r1",
+    "cfbdfa9138e2702df27cd56dd85165572dbf2131691866125b73f89758d1d0b6"
+  ],
+  "inst/templates/atlas-transport.js": [
+    "base",
+    "489af99c74dffaf6efe8a5432e38e991f36b6b3c4906dc526f76a41112b2e81e"
+  ],
+  "inst/templates/atlas-vitals.css": [
+    "base",
+    "63561471ea90c299f22daa84d67d58b143c5b94a237ea3a1aa986dee1500001d"
+  ],
+  "inst/templates/atlas-vitals.js": [
+    "base",
+    "613d76c6a245b5b04c56fff49ac0ab1beb6f3680047ce539eabf0574ef86a336"
+  ],
+  "inst/templates/atlas-workspace.css": [
+    "r1",
+    "0cce519cfe036f8d947e4ad8c464b091fae373051afbfe9c8ec98f6aa8798638"
+  ],
+  "inst/templates/atlas-workspace.js": [
+    "r1",
+    "40f1de2795cd18f6063b577e34e4f06447816add6e4d1ca1b707928837225b93"
+  ],
+  "inst/templates/dalycare_bootstrap.R": [
+    "base",
+    "506c0c2c32da0a8b45140f6d9cbb8f88e87f8b30fe37bfb74508c74613478dd2"
+  ],
+  "inst/templates/favicon.svg": [
+    "base",
+    "35ce64dfc119b3970dbff68554184b1dd1b9a40d75b1f8618464f35e38e33276"
+  ],
+  "inst/templates/registry-v2.js": [
+    "base",
+    "5f605f441a77d5ac8dac5dd7fc8ea1a1ce343a5ee3ff751d49c0421704e0184a"
+  ],
+  "scripts/rebuild_atlas_from_outputs.R": [
+    "base",
+    "898b9ea8a62f127b212a3133847ccbc09b59db8b22feae420bb4cb16679a7783"
+  ],
+  "scripts/run_atlas.R": [
+    "base",
+    "79fc72e468e95455f178c8307dd560c52b3012a41c5074bffd23d653a3e7b618"
+  ],
+  "scripts/verify_metadata.R": [
+    "base",
+    "736d12fbf6a6031eed5decdd360138bf6fd36d5b00064a8ad5ae0fd17d5f010a"
+  ]
+}
